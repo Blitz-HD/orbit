@@ -10,11 +10,21 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
 
   const { id, departmentId } = req.query;
   const workspaceGroupId = parseInt(id as string, 10);
-  const { name, color, leadUserId } = req.body;
+  const { name, color, leadUserId, permissions } = req.body;
 
   if (!workspaceGroupId || !departmentId) {
     return res.status(400).json({ error: 'Invalid workspace or department ID' });
   }
+
+  if (permissions !== undefined && !Array.isArray(permissions)) {
+    return res.status(400).json({ error: 'Invalid permissions format' });
+  }
+
+  const nextPermissions = Array.isArray(permissions)
+    ? permissions.filter(
+        (perm: unknown): perm is string => typeof perm === 'string' && perm.trim().length > 0,
+      )
+    : undefined;
 
   let nextLeadId: bigint | null | undefined = undefined;
   if (leadUserId === null || leadUserId === '') {
@@ -50,6 +60,7 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
         ...(name !== undefined ? { name } : {}),
         ...(color !== undefined ? { color } : {}),
         ...(nextLeadId !== undefined ? { leadUserId: nextLeadId } : {}),
+        ...(nextPermissions !== undefined ? { permissions: nextPermissions } : {}),
       },
       include: {
         leadUser: {
