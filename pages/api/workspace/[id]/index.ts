@@ -80,6 +80,20 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
   });
   if (!user) return res.status(401).json({ success: false, error: 'Unauthorized' });
 
+  const deptMembers = await prisma.departmentMember.findMany({
+    where: {
+      workspaceGroupId: workspace.groupId,
+      userId: user.userid,
+    },
+    include: {
+      department: {
+        select: {
+          permissions: true,
+        },
+      },
+    },
+  });
+
   let membership = user.workspaceMemberships[0];
   if (!membership && user.isOwner) {
     membership = await prisma.workspaceMember.upsert({
@@ -122,7 +136,7 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
   }
 
   const isWorkspaceAdmin = membership?.isAdmin === true || user.isOwner === true;
-  if (!user.roles.length && !isWorkspaceAdmin) {
+  if (!user.roles.length && !isWorkspaceAdmin && !deptMembers.length) {
     return res.status(401).json({ success: false, error: 'Unauthorized' });
   }
 
@@ -229,8 +243,10 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
   };
 
   const isAdmin = isWorkspaceAdmin;
-  const rolePermissions = user.roles[0]?.permissions ?? [];
-  const yourPermission = isAdmin ? Object.values(permissions) : rolePermissions;
+  const rolePermissions = user.roles.flatMap((r) => r.permissions ?? []);
+  const deptPermissions = deptMembers.flatMap((dm) => dm.department?.permissions ?? []);
+  const combinedPermissions = Array.from(new Set([...rolePermissions, ...deptPermissions]));
+  const yourPermission = isAdmin ? Object.values(permissions) : combinedPermissions;
 
   res.status(200).json({
     success: true,
