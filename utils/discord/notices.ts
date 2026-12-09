@@ -1,5 +1,4 @@
 import prisma from '@/utils/database';
-import { fetchworkspace } from '@/utils/configEngine';
 import { getDisplayName, getUsername } from '@/utils/userinfoEngine';
 
 const STAFFING_ROLE_ID = '1580243963066060840';
@@ -21,23 +20,30 @@ type ResignationWebhookInput = {
 
 async function resolveStaffContext(userId: bigint, workspaceGroupId: number) {
   const userBigInt = BigInt(userId);
-  const [username, displayName, workspace, membership] = await Promise.all([
+  const [username, displayName, userRecord] = await Promise.all([
     getUsername(userBigInt).catch(() => null),
     getDisplayName(userBigInt).catch(() => null),
-    fetchworkspace(workspaceGroupId).catch(() => null),
-    prisma.workspaceMembership.findFirst({
-      where: {
-        workspaceGroupId,
-        userId: userBigInt,
-      },
-      include: {
-        departmentMembers: {
-          include: {
-            department: true,
+    prisma.user
+      .findFirst({
+        where: {
+          userid: userBigInt,
+        },
+        include: {
+          workspaceMemberships: {
+            where: {
+              workspaceGroupId,
+            },
+            include: {
+              departmentMembers: {
+                include: {
+                  department: true,
+                },
+              },
+            },
           },
         },
-      },
-    }),
+      })
+      .catch(() => null),
   ]);
 
   const userLabel =
@@ -45,15 +51,13 @@ async function resolveStaffContext(userId: bigint, workspaceGroupId: number) {
       ? `${displayName} (@${username})`
       : username || displayName || `User ${userBigInt.toString()}`;
 
-  const workspaceLabel =
-    workspace?.groupName || `Workspace ${workspaceGroupId}`;
-
   const departments =
-    membership?.departmentMembers?.map((dm) => dm.department.name) ?? [];
+    userRecord?.workspaceMemberships?.[0]?.departmentMembers?.map(
+      (dm) => dm.department.name,
+    ) ?? [];
 
   return {
     userLabel,
-    workspaceLabel,
     departmentsText: departments.length > 0 ? departments.join(', ') : 'None',
   };
 }
@@ -82,7 +86,7 @@ async function postStaffingWebhook(payload: Record<string, unknown>, context: st
 }
 
 export async function sendNoticeStaffingWebhook(notice: NoticeWebhookInput) {
-  const { userLabel, workspaceLabel, departmentsText } = await resolveStaffContext(
+  const { userLabel, departmentsText } = await resolveStaffContext(
     notice.userId,
     notice.workspaceGroupId,
   );
@@ -99,7 +103,7 @@ export async function sendNoticeStaffingWebhook(notice: NoticeWebhookInput) {
           color: 0xf59e0b,
           fields: [
             { name: 'Member', value: userLabel, inline: true },
-            { name: 'Department', value: departmentsText, inline: false },
+            { name: 'Department', value: departmentsText, inline: true },
             {
               name: 'Duration',
               value: `${notice.startTime.toISOString().slice(0, 10)} – ${notice.endTime
@@ -120,7 +124,7 @@ export async function sendNoticeStaffingWebhook(notice: NoticeWebhookInput) {
 export async function sendResignationStaffingWebhook(
   resignation: ResignationWebhookInput,
 ) {
-  const { userLabel, workspaceLabel, departmentsText } = await resolveStaffContext(
+  const { userLabel, departmentsText } = await resolveStaffContext(
     resignation.userId,
     resignation.workspaceGroupId,
   );
@@ -133,11 +137,11 @@ export async function sendResignationStaffingWebhook(
       },
       embeds: [
         {
-          title: '🚪| Staff Resignation',
+          title: '🚪 | Staff Resignation',
           color: 0xef4444,
           fields: [
             { name: 'Member', value: userLabel, inline: true },
-            { name: 'Department', value: departmentsText, inline: false },
+            { name: 'Department', value: departmentsText, inline: true },
             {
               name: 'Last Working Day',
               value: resignation.lastWorkingDay.toISOString().slice(0, 10),
