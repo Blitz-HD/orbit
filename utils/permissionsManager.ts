@@ -40,6 +40,29 @@ export function invalidateWorkspacePermissions(workspaceId: number): void {
   }
 }
 
+async function getUserEffectivePermissions(
+  uid: bigint | number | string,
+  workspaceId: number,
+  rolePermissions: string[],
+): Promise<string[]> {
+  const deptMembers = await prisma.departmentMember.findMany({
+    where: {
+      workspaceGroupId: workspaceId,
+      userId: BigInt(uid),
+    },
+    include: {
+      department: {
+        select: {
+          permissions: true,
+        },
+      },
+    },
+  });
+
+  const deptPermissions = deptMembers.flatMap((dm) => dm.department?.permissions ?? []);
+  return Array.from(new Set([...rolePermissions, ...deptPermissions]));
+}
+
 interface GroupCache {
   userRoleMap: Map<number, { robloxRoleId: number; username: string }>;
   builtAt: Date;
@@ -116,7 +139,7 @@ async function retryNobloxRequest<T>(
 async function buildGroupCache(
   groupID: number,
   ranks: noblox.Role[],
-): Promise<Map<number, { robloxRoleId: number; username: string; picture: string }>> {
+): Promise> {
   const internalMap = new Map<
     number,
     { robloxRoleId: number; username: string; picture: string; _rank: number }
@@ -346,12 +369,13 @@ export function withPermissionCheck(handler: AuthHandler, permission?: string | 
     if (!membership) return res.status(401).json({ success: false, error: 'Unauthorized' });
 
     const isAdmin = membership.isAdmin || false;
-    const userrole = user.roles[0];
+    const rolePermissions = user.roles.flatMap((role) => role.permissions ?? []);
+    const effectivePermissions = await getUserEffectivePermissions(uid, workspaceId, rolePermissions);
 
     // A role change during this lookup invalidated the cache; do not republish stale data.
     if ((permissionGenerations.get(workspaceId) ?? 0) === generation) {
       permissionsCache.set(cacheKey, {
-        data: { permissions: userrole?.permissions || [], isAdmin, banned },
+        data: { permissions: effectivePermissions, isAdmin, banned },
         timestamp: now,
         generation,
       });
@@ -359,10 +383,9 @@ export function withPermissionCheck(handler: AuthHandler, permission?: string | 
 
     if (isAdmin) return handler(req, res);
     if (!permission) return handler(req, res);
-    if (!userrole) return res.status(401).json({ success: false, error: 'Unauthorized' });
 
     const permissions = Array.isArray(permission) ? permission : [permission];
-    if (permissions.some((perm) => userrole?.permissions?.includes(perm))) return handler(req, res);
+    if (permissions.some((perm) => effectivePermissions.includes(perm))) return handler(req, res);
     return res.status(401).json({ success: false, error: 'Unauthorized' });
   });
 }
@@ -441,11 +464,12 @@ export function withPermissionCheckSsr(
     if (!membership) return { redirect: { destination: '/', permanent: false } };
 
     const isAdmin = membership.isAdmin || false;
-    const userrole = user.roles[0];
+    const rolePermissions = user.roles.flatMap((role) => role.permissions ?? []);
+    const effectivePermissions = await getUserEffectivePermissions(uid, workspaceId, rolePermissions);
 
     if ((permissionGenerations.get(workspaceId) ?? 0) === generation) {
       permissionsCache.set(cacheKey, {
-        data: { permissions: userrole?.permissions || [], isAdmin, banned: false },
+        data: { permissions: effectivePermissions, isAdmin, banned: false },
         timestamp: now,
         generation,
       });
@@ -453,12 +477,9 @@ export function withPermissionCheckSsr(
 
     if (isAdmin) return handler(context);
     if (!permission) return handler(context);
-    if (!userrole) return { redirect: { destination: '/', permanent: false } };
 
     const permissions = Array.isArray(permission) ? permission : [permission];
-    const hasPermission = user.roles.some((role) =>
-      permissions.some((perm) => role.permissions.includes(perm)),
-    );
+    const hasPermission = permissions.some((perm) => effectivePermissions.includes(perm));
     if (!hasPermission) return { redirect: { destination: '/', permanent: false } };
 
     return handler(context);
