@@ -23,6 +23,7 @@ export interface Department {
   id: string;
   name: string;
   color: string | null;
+  permissions?: string[];
   workspaceGroupId: number;
   leadUserId?: number | null;
   leadUser?: DepartmentLead | null;
@@ -43,6 +44,125 @@ type Props = {
   users: MemberOption[];
 };
 
+const sessionTypes = ["shift", "training", "event", "other"];
+const sessionSubcategories: Record<string, Record<string, string>> = {};
+
+sessionTypes.forEach((type) => {
+  const typeCapitalized = type.charAt(0).toUpperCase() + type.slice(1);
+  sessionSubcategories[typeCapitalized] = {
+    [`See ${typeCapitalized} Sessions`]: `sessions_${type}_see`,
+    [`Assign others to ${typeCapitalized} Sessions`]: `sessions_${type}_assign`,
+    [`Assign Self to ${typeCapitalized} Sessions`]: `sessions_${type}_claim`,
+    [`Host ${typeCapitalized} Sessions`]: `sessions_${type}_host`,
+    [`Create Unscheduled ${typeCapitalized}`]: `sessions_${type}_unscheduled`,
+    [`Create Scheduled ${typeCapitalized}`]: `sessions_${type}_scheduled`,
+    [`Manage ${typeCapitalized} Sessions`]: `sessions_${type}_manage`,
+    [`Add Notes to ${typeCapitalized} Sessions`]: `sessions_${type}_notes`,
+    [`Cancel ${typeCapitalized} Sessions`]: `sessions_${type}_cancel`,
+  };
+});
+
+const permissionCategories: Record<
+  string,
+  Record<string, string> | { _subcategories: Record<string, Record<string, string>> }
+> = {
+  Wall: {
+    "View wall": "view_wall",
+    "Post on wall": "post_on_wall",
+    "Add photos to wall posts": "add_wall_photos",
+    "Delete wall posts": "delete_wall_posts",
+    "Edit sticky post": "edit_sticky_post",
+  },
+  Sessions: {
+    _subcategories: sessionSubcategories,
+  },
+  Views: {
+    "View members": "view_members",
+    "Use saved views": "use_views",
+    "Create views": "create_views",
+    "Edit views": "edit_views",
+    "Delete views": "delete_views",
+  },
+  Docs: {
+    "Create docs": "create_docs",
+    "Edit docs": "edit_docs",
+    "Delete docs": "delete_docs",
+  },
+  Policies: {
+    "Create policies": "create_policies",
+    "Edit policies": "edit_policies",
+    "Delete policies": "delete_policies",
+    "View compliance": "view_compliance",
+  },
+  Notices: {
+    "Create notices": "create_notices",
+    "Approve notices": "approve_notices",
+    "Manage notices": "manage_notices",
+  },
+  Resignations: {
+    "Submit resignation": "submit_resignation",
+    "Approve resignations": "approve_resignation",
+    "Manage resignations": "manage_resignations",
+  },
+  Quotas: {
+    "Create quotas": "create_quotas",
+    "Delete quotas": "delete_quotas",
+  },
+  Members: {
+    "Profiles - View": "view_member_profiles",
+    "Info - Edit details": "edit_member_details",
+    "Notices - Record approved": "record_notices",
+    "Activity - Adjustments": "activity_adjustments",
+    "Logbook - See Entries": "view_logbook",
+    "Logbook - Redact Entries": "logbook_redact",
+    "Logbook - Delete Entries": "logbook_delete",
+    "Logbook - Note": "logbook_note",
+    "Logbook - Warning": "logbook_warning",
+    "Logbook - Promotion": "logbook_promotion",
+    "Logbook - Demotion": "logbook_demotion",
+    "Logbook - Termination": "logbook_termination",
+    "Logbook - Use Ranking Integration": "rank_users",
+    "Promotion Recommendations - Submit": "recommend_promotions",
+    "Promotion Recommendations - Manage": "manage_recommendations",
+  },
+  Alliances: {
+    "Create alliances": "create_alliances",
+    "Delete alliances": "delete_alliances",
+    "Represent alliance": "represent_alliance",
+    "Edit alliance details": "edit_alliance_details",
+    "Add notes": "add_alliance_notes",
+    "Edit notes": "edit_alliance_notes",
+    "Delete notes": "delete_alliance_notes",
+    "Add visits": "add_alliance_visits",
+    "Edit visits": "edit_alliance_visits",
+    "Delete visits": "delete_alliance_visits",
+  },
+  Mail: {
+    "Use mailbox": "use_mail",
+  },
+  Settings: {
+    "Admin (Manage workspace)": "admin",
+    "Reset activity": "reset_activity",
+    "View audit logs": "view_audit_logs",
+    "Create API keys": "manage_apikeys",
+    "Manage features": "manage_features",
+    "Workspace customisation": "workspace_customisation",
+  },
+};
+
+const getCategoryPermissions = (
+  perms:
+    | Record<string, string>
+    | { _subcategories: Record<string, Record<string, string>> },
+): string[] => {
+  if (perms && typeof perms === "object" && "_subcategories" in perms) {
+    return Object.values(perms._subcategories).flatMap((subcat) =>
+      Object.values(subcat),
+    );
+  }
+  return Object.values(perms as Record<string, string>);
+};
+
 const DepartmentsManager: FC<Props> = ({
   departments,
   setDepartments,
@@ -55,7 +175,14 @@ const DepartmentsManager: FC<Props> = ({
   const deletedIds = useRef<Set<string>>(new Set());
   const departmentsRef = useRef(departments);
   departmentsRef.current = departments;
+
   const [leadQueries, setLeadQueries] = useState<Record<string, string>>({});
+  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
+    new Set(),
+  );
+  const [expandedSubcategories, setExpandedSubcategories] = useState<
+    Set<string>
+  >(new Set());
 
   const cancelPendingSave = (id: string) => {
     if (saveTimeouts.current[id]) {
@@ -69,13 +196,14 @@ const DepartmentsManager: FC<Props> = ({
   const newDepartment = async () => {
     const res = await axios.post(
       `/api/workspace/${workspace.groupId}/settings/departments/new`,
-      {},
+      { permissions: [] },
     );
     if (res.status === 200) {
       setDepartments([
         ...departments,
         {
           ...res.data.department,
+          permissions: res.data.department.permissions ?? [],
           leadUserId: null,
           leadUser: null,
         },
@@ -140,7 +268,52 @@ const DepartmentsManager: FC<Props> = ({
       name: current.name,
       color: current.color,
       leadUserId: lead ? lead.userid : null,
+      permissions: current.permissions ?? [],
     });
+  };
+
+  const togglePermission = async (deptId: string, permission: string) => {
+    if (deletedIds.current.has(deptId)) return;
+    const current = departmentsRef.current.find((d) => d.id === deptId);
+    if (!current) return;
+
+    const currentPerms = current.permissions ?? [];
+    const nextPerms = currentPerms.includes(permission)
+      ? currentPerms.filter((p) => p !== permission)
+      : [...currentPerms, permission];
+
+    setDepartments((prev) =>
+      prev.map((dept) =>
+        dept.id === deptId ? { ...dept, permissions: nextPerms } : dept,
+      ),
+    );
+
+    cancelPendingSave(deptId);
+    await saveDepartment(deptId, { permissions: nextPerms });
+  };
+
+  const togglePermissionList = async (deptId: string, targetPerms: string[]) => {
+    if (deletedIds.current.has(deptId)) return;
+    const current = departmentsRef.current.find((d) => d.id === deptId);
+    if (!current) return;
+
+    const currentPerms = current.permissions ?? [];
+    const allSelected =
+      targetPerms.length > 0 &&
+      targetPerms.every((perm) => currentPerms.includes(perm));
+
+    const nextPerms = allSelected
+      ? currentPerms.filter((perm) => !targetPerms.includes(perm))
+      : Array.from(new Set([...currentPerms, ...targetPerms]));
+
+    setDepartments((prev) =>
+      prev.map((dept) =>
+        dept.id === deptId ? { ...dept, permissions: nextPerms } : dept,
+      ),
+    );
+
+    cancelPendingSave(deptId);
+    await saveDepartment(deptId, { permissions: nextPerms });
   };
 
   const saveDepartment = async (
@@ -149,6 +322,7 @@ const DepartmentsManager: FC<Props> = ({
       name?: string;
       color?: string | null;
       leadUserId?: number | null;
+      permissions?: string[];
     },
   ) => {
     if (deletedIds.current.has(id)) return;
@@ -161,6 +335,7 @@ const DepartmentsManager: FC<Props> = ({
         overrides && "leadUserId" in overrides
           ? overrides.leadUserId
           : (current.leadUserId ?? null),
+      permissions: overrides?.permissions ?? current.permissions ?? [],
     };
 
     const controller = new AbortController();
@@ -171,7 +346,6 @@ const DepartmentsManager: FC<Props> = ({
         payload,
         { signal: controller.signal },
       );
-      // The department may have been deleted while this request was in flight.
       if (deletedIds.current.has(id)) return;
       if (res.data?.department) {
         setDepartments((prev) =>
@@ -180,6 +354,10 @@ const DepartmentsManager: FC<Props> = ({
               ? {
                   ...dept,
                   ...res.data.department,
+                  permissions:
+                    res.data.department.permissions ??
+                    dept.permissions ??
+                    [],
                   leadUserId: res.data.department.leadUserId ?? null,
                   leadUser: res.data.department.leadUser ?? null,
                 }
@@ -199,7 +377,6 @@ const DepartmentsManager: FC<Props> = ({
   };
 
   const deleteDepartment = async (id: string) => {
-    // Stop any debounced/in-flight update so it can't target the deleted record.
     cancelPendingSave(id);
     deletedIds.current.add(id);
 
@@ -213,7 +390,6 @@ const DepartmentsManager: FC<Props> = ({
         );
       })
       .catch((error) => {
-        // Deletion failed, so allow editing/saving this department again.
         deletedIds.current.delete(id);
         throw error;
       });
@@ -247,7 +423,8 @@ const DepartmentsManager: FC<Props> = ({
                 Departments
               </h3>
               <p className="mt-0.5 max-w-2xl text-sm text-zinc-500 dark:text-zinc-400">
-                Create Departments, pick a color, assign who leads what department.
+                Create Departments, pick a color, assign who leads what department,
+                and configure permissions.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 basis-2/5 justify-end">
@@ -261,230 +438,484 @@ const DepartmentsManager: FC<Props> = ({
               </button>
             </div>
           </div>
+
           <div>
             <div className="space-y-3">
-              {departments.map((department) => (
-                <Disclosure
-                  as="div"
-                  key={department.id}
-                  className="rounded-2xl bg-white shadow-[0_1px_3px_0_rgb(0,0,0,0.06),0_1px_2px_-1px_rgb(0,0,0,0.04)] dark:bg-zinc-900/70 dark:shadow-zinc-950/30"
-                >
-                  {({ open }) => (
-                    <>
-                      <Disclosure.Button className="w-full px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center space-x-2">
-                            <span className="text-sm font-medium text-zinc-900 dark:text-white">
-                              {department.name}
-                            </span>
-                            {department.leadUser && (
-                              <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                                · {department.leadUser.username}
+              {departments.map((department) => {
+                const deptPerms = department.permissions ?? [];
+
+                return (
+                  <Disclosure
+                    as="div"
+                    key={department.id}
+                    className="rounded-2xl bg-white shadow-[0_1px_3px_0_rgb(0,0,0,0.06),0_1px_2px_-1px_rgb(0,0,0,0.04)] dark:bg-zinc-900/70 dark:shadow-zinc-950/30"
+                  >
+                    {({ open }) => (
+                      <>
+                        <Disclosure.Button className="w-full px-4 py-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 rounded-lg">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-2">
+                              <span className="text-sm font-medium text-zinc-900 dark:text-white">
+                                {department.name}
                               </span>
-                            )}
-                          </div>
-                          <IconChevronDown
-                            className={clsx(
-                              "w-5 h-5 text-zinc-500 transition-transform",
-                              open ? "transform rotate-180" : "",
-                            )}
-                          />
-                        </div>
-                      </Disclosure.Button>
-
-                      <Transition
-                        enter="transition duration-100 ease-out"
-                        enterFrom="transform scale-95 opacity-0"
-                        enterTo="transform scale-100 opacity-100"
-                        leave="transition duration-75 ease-out"
-                        leaveFrom="transform scale-100 opacity-100"
-                        leaveTo="transform scale-95 opacity-0"
-                      >
-                        <Disclosure.Panel className="px-4 pb-4">
-                          <div className="space-y-4">
-                            <div>
-                              <input
-                                type="text"
-                                placeholder="Department name"
-                                value={department.name}
-                                onChange={(e) =>
-                                  updateDepartment(
-                                    e.target.value,
-                                    department.id,
-                                  )
-                                }
-                                className="w-full rounded-xl border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:ring-2 focus:ring-primary/30 dark:bg-white/5 dark:text-white dark:placeholder:text-zinc-500"
-                              />
-                            </div>
-
-                            <div>
-                              <h4 className="text-sm font-medium text-zinc-900 dark:text-white mb-2">
-                                Department Color
-                              </h4>
-                              <div className="flex items-center space-x-3">
-                                <input
-                                  type="color"
-                                  className="w-12 h-8 rounded border border-zinc-300 dark:border-zinc-900 cursor-pointer"
-                                  value={department.color || "#6b7280"}
-                                  onChange={(e) =>
-                                    updateDepartmentColor(
-                                      e.target.value,
-                                      department.id,
-                                    )
-                                  }
-                                />
-                                <input
-                                  type="text"
-                                  className="w-full rounded-xl border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:ring-2 focus:ring-primary/30 dark:bg-white/5 dark:text-white dark:placeholder:text-zinc-500"
-                                  value={department.color || "#6b7280"}
-                                  onChange={(e) =>
-                                    updateDepartmentColor(
-                                      e.target.value,
-                                      department.id,
-                                    )
-                                  }
-                                  placeholder="#6b7280"
-                                />
-                              </div>
-                            </div>
-
-                            <div>
-                              <h4 className="text-sm font-medium text-zinc-900 dark:text-white mb-2">
-                                Department Lead
-                              </h4>
-                              <Combobox
-                                value={department.leadUser || null}
-                                onChange={(lead: MemberOption | null) =>
-                                  updateDepartmentLead(lead, department.id)
-                                }
-                                nullable
-                              >
-                                <div className="relative">
-                                  <Combobox.Input
-                                    className="w-full rounded-xl border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:ring-2 focus:ring-primary/30 dark:bg-white/5 dark:text-white dark:placeholder:text-zinc-500"
-                                    displayValue={(
-                                      lead: DepartmentLead | null,
-                                    ) => lead?.username || ""}
-                                    onChange={(e) =>
-                                      setLeadQueries((prev) => ({
-                                        ...prev,
-                                        [department.id]: e.target.value,
-                                      }))
-                                    }
-                                    placeholder="Search member…"
-                                  />
-                                  <Transition
-                                    as={Fragment}
-                                    leave="transition ease-in duration-100"
-                                    leaveFrom="opacity-100"
-                                    leaveTo="opacity-0"
-                                    afterLeave={() =>
-                                      setLeadQueries((prev) => ({
-                                        ...prev,
-                                        [department.id]: "",
-                                      }))
-                                    }
-                                  >
-                                    <Combobox.Options className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-sm shadow-xl dark:bg-zinc-800">
-                                      <Combobox.Option
-                                        value={null}
-                                        className={({ active }) =>
-                                          clsx(
-                                            "cursor-pointer select-none px-3 py-2",
-                                            active
-                                              ? "bg-primary/10 text-primary"
-                                              : "text-zinc-900 dark:text-white",
-                                          )
-                                        }
-                                      >
-                                        {({ selected }) => (
-                                          <span
-                                            className={
-                                              selected ? "font-semibold" : ""
-                                            }
-                                          >
-                                            None
-                                          </span>
-                                        )}
-                                      </Combobox.Option>
-                                      {filteredMembers(department.id).length ===
-                                      0 ? (
-                                        <div className="px-3 py-2 text-sm text-zinc-500">
-                                          No members found.
-                                        </div>
-                                      ) : (
-                                        filteredMembers(department.id).map(
-                                          (member) => (
-                                            <Combobox.Option
-                                              key={member.userid}
-                                              value={member}
-                                              className={({ active }) =>
-                                                clsx(
-                                                  "flex cursor-pointer select-none items-center gap-2 px-3 py-2",
-                                                  active ? "bg-primary/10" : "",
-                                                )
-                                              }
-                                            >
-                                              {({ selected }) => (
-                                                <>
-                                                  <img
-                                                    src={`/api/user/${member.userid}/avatar`}
-                                                    className="h-5 w-5 rounded-full object-cover"
-                                                    alt={member.username}
-                                                  />
-                                                  <span
-                                                    className={clsx(
-                                                      "text-zinc-900 dark:text-white",
-                                                      selected
-                                                        ? "font-semibold"
-                                                        : "",
-                                                    )}
-                                                  >
-                                                    {member.username}
-                                                  </span>
-                                                  {selected && (
-                                                    <IconCheck className="ml-auto h-4 w-4 text-primary" />
-                                                  )}
-                                                </>
-                                              )}
-                                            </Combobox.Option>
-                                          ),
-                                        )
-                                      )}
-                                    </Combobox.Options>
-                                  </Transition>
-                                </div>
-                              </Combobox>
-                              {workspace.settings?.departmentLeadsEnabled && (
-                                <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-                                  Members in this department will use this lead
-                                  as their Orbit line manager.
-                                </p>
+                              {department.leadUser && (
+                                <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                                  · {department.leadUser.username}
+                                </span>
                               )}
                             </div>
-
-                            <div className="flex gap-2">
-                              <button
-                                onClick={() => saveDepartment(department.id)}
-                                className="inline-flex items-center justify-center rounded-xl bg-primary px-3.5 py-2 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
-                              >
-                                Save Changes
-                              </button>
-                              <button
-                                onClick={() => deleteDepartment(department.id)}
-                                className="inline-flex items-center justify-center rounded-xl bg-zinc-100 px-3.5 py-2 text-sm font-medium whitespace-nowrap text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:bg-white/5 dark:text-red-400 dark:hover:bg-red-500/10"
-                              >
-                                <IconTrash size={16} className="mr-1.5" />
-                                Delete Department
-                              </button>
-                            </div>
+                            <IconChevronDown
+                              className={clsx(
+                                "w-5 h-5 text-zinc-500 transition-transform",
+                                open ? "transform rotate-180" : "",
+                              )}
+                            />
                           </div>
-                        </Disclosure.Panel>
-                      </Transition>
-                    </>
-                  )}
-                </Disclosure>
-              ))}
+                        </Disclosure.Button>
+
+                        <Transition
+                          enter="transition duration-100 ease-out"
+                          enterFrom="transform scale-95 opacity-0"
+                          enterTo="transform scale-100 opacity-100"
+                          leave="transition duration-75 ease-out"
+                          leaveFrom="transform scale-100 opacity-100"
+                          leaveTo="transform scale-95 opacity-0"
+                        >
+                          <Disclosure.Panel className="px-4 pb-4">
+                            <div className="space-y-4">
+                              <div>
+                                <input
+                                  type="text"
+                                  placeholder="Department name"
+                                  value={department.name}
+                                  onChange={(e) =>
+                                    updateDepartment(
+                                      e.target.value,
+                                      department.id,
+                                    )
+                                  }
+                                  className="w-full rounded-xl border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:ring-2 focus:ring-primary/30 dark:bg-white/5 dark:text-white dark:placeholder:text-zinc-500"
+                                />
+                              </div>
+
+                              <div>
+                                <h4 className="text-sm font-medium text-zinc-900 dark:text-white mb-2">
+                                  Department Color
+                                </h4>
+                                <div className="flex items-center space-x-3">
+                                  <input
+                                    type="color"
+                                    className="w-12 h-8 rounded border border-zinc-300 dark:border-zinc-900 cursor-pointer"
+                                    value={department.color || "#6b7280"}
+                                    onChange={(e) =>
+                                      updateDepartmentColor(
+                                        e.target.value,
+                                        department.id,
+                                      )
+                                    }
+                                  />
+                                  <input
+                                    type="text"
+                                    className="w-full rounded-xl border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:ring-2 focus:ring-primary/30 dark:bg-white/5 dark:text-white dark:placeholder:text-zinc-500"
+                                    value={department.color || "#6b7280"}
+                                    onChange={(e) =>
+                                      updateDepartmentColor(
+                                        e.target.value,
+                                        department.id,
+                                      )
+                                    }
+                                    placeholder="#6b7280"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <h4 className="text-sm font-medium text-zinc-900 dark:text-white mb-2">
+                                  Department Lead
+                                </h4>
+                                <Combobox
+                                  value={department.leadUser || null}
+                                  onChange={(lead: MemberOption | null) =>
+                                    updateDepartmentLead(lead, department.id)
+                                  }
+                                  nullable
+                                >
+                                  <div className="relative">
+                                    <Combobox.Input
+                                      className="w-full rounded-xl border-0 bg-zinc-100 px-3 py-2 text-sm text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:ring-2 focus:ring-primary/30 dark:bg-white/5 dark:text-white dark:placeholder:text-zinc-500"
+                                      displayValue={(
+                                        lead: DepartmentLead | null,
+                                      ) => lead?.username || ""}
+                                      onChange={(e) =>
+                                        setLeadQueries((prev) => ({
+                                          ...prev,
+                                          [department.id]: e.target.value,
+                                        }))
+                                      }
+                                      placeholder="Search member…"
+                                    />
+                                    <Transition
+                                      as={Fragment}
+                                      leave="transition ease-in duration-100"
+                                      leaveFrom="opacity-100"
+                                      leaveTo="opacity-0"
+                                      afterLeave={() =>
+                                        setLeadQueries((prev) => ({
+                                          ...prev,
+                                          [department.id]: "",
+                                        }))
+                                      }
+                                    >
+                                      <Combobox.Options className="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-xl bg-white py-1 text-sm shadow-xl dark:bg-zinc-800">
+                                        <Combobox.Option
+                                          value={null}
+                                          className={({ active }) =>
+                                            clsx(
+                                              "cursor-pointer select-none px-3 py-2",
+                                              active
+                                                ? "bg-primary/10 text-primary"
+                                                : "text-zinc-900 dark:text-white",
+                                            )
+                                          }
+                                        >
+                                          {({ selected }) => (
+                                            <span
+                                              className={
+                                                selected ? "font-semibold" : ""
+                                              }
+                                            >
+                                              None
+                                            </span>
+                                          )}
+                                        </Combobox.Option>
+                                        {filteredMembers(department.id).length ===
+                                        0 ? (
+                                          <div className="px-3 py-2 text-sm text-zinc-500">
+                                            No members found.
+                                          </div>
+                                        ) : (
+                                          filteredMembers(department.id).map(
+                                            (member) => (
+                                              <Combobox.Option
+                                                key={member.userid}
+                                                value={member}
+                                                className={({ active }) =>
+                                                  clsx(
+                                                    "flex cursor-pointer select-none items-center gap-2 px-3 py-2",
+                                                    active ? "bg-primary/10" : "",
+                                                  )
+                                                }
+                                              >
+                                                {({ selected }) => (
+                                                  <>
+                                                    <img
+                                                      src={`/api/user/${member.userid}/avatar`}
+                                                      className="h-5 w-5 rounded-full object-cover"
+                                                      alt={member.username}
+                                                    />
+                                                    <span
+                                                      className={clsx(
+                                                        "text-zinc-900 dark:text-white",
+                                                        selected
+                                                          ? "font-semibold"
+                                                          : "",
+                                                      )}
+                                                    >
+                                                      {member.username}
+                                                    </span>
+                                                    {selected && (
+                                                      <IconCheck className="ml-auto h-4 w-4 text-primary" />
+                                                    )}
+                                                  </>
+                                                )}
+                                              </Combobox.Option>
+                                            ),
+                                          )
+                                        )}
+                                      </Combobox.Options>
+                                    </Transition>
+                                  </div>
+                                </Combobox>
+                                {workspace.settings?.departmentLeadsEnabled && (
+                                  <p className="mt-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+                                    Members in this department will use this lead
+                                    as their Orbit line manager.
+                                  </p>
+                                )}
+                              </div>
+
+                              <div>
+                                <h4 className="text-sm font-medium text-zinc-900 dark:text-white">
+                                  Permissions
+                                </h4>
+                                <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                                  Select permissions assigned to this department
+                                </p>
+
+                                <div className="mt-3 space-y-2">
+                                  {Object.entries(permissionCategories).map(
+                                    ([category, perms]) => {
+                                      const catKey = `${department.id}-${category}`;
+                                      const isExpanded =
+                                        expandedCategories.has(catKey);
+                                      const hasSubcategories =
+                                        perms &&
+                                        typeof perms === "object" &&
+                                        "_subcategories" in perms;
+                                      const categoryPerms =
+                                        getCategoryPermissions(perms);
+
+                                      const allChecked =
+                                        categoryPerms.length > 0 &&
+                                        categoryPerms.every((perm) =>
+                                          deptPerms.includes(perm),
+                                        );
+                                      const someChecked = categoryPerms.some(
+                                        (perm) => deptPerms.includes(perm),
+                                      );
+
+                                      return (
+                                        <div
+                                          key={category}
+                                          className="overflow-hidden rounded-xl border border-zinc-200/70 bg-zinc-50/50 dark:border-zinc-700/60 dark:bg-zinc-900/35"
+                                        >
+                                          <div className="flex items-center gap-2 px-3 py-2">
+                                            <input
+                                              type="checkbox"
+                                              checked={allChecked}
+                                              ref={(el) => {
+                                                if (el) {
+                                                  el.indeterminate =
+                                                    someChecked && !allChecked;
+                                                }
+                                              }}
+                                              onChange={() =>
+                                                togglePermissionList(
+                                                  department.id,
+                                                  categoryPerms,
+                                                )
+                                              }
+                                              className="h-4 w-4 shrink-0 rounded border-zinc-300 text-primary focus:ring-primary/40 dark:border-zinc-600"
+                                            />
+                                            <button
+                                              type="button"
+                                              onClick={() => {
+                                                setExpandedCategories((prev) => {
+                                                  const next = new Set(prev);
+                                                  if (next.has(catKey))
+                                                    next.delete(catKey);
+                                                  else next.add(catKey);
+                                                  return next;
+                                                });
+                                              }}
+                                              className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-md"
+                                            >
+                                              <span className="text-sm font-medium text-zinc-900 dark:text-white">
+                                                {category}
+                                              </span>
+                                              <IconChevronDown
+                                                className={clsx(
+                                                  "h-4 w-4 text-zinc-500 transition-transform",
+                                                  isExpanded && "rotate-180",
+                                                )}
+                                              />
+                                            </button>
+                                          </div>
+
+                                          {isExpanded && (
+                                            <div className="space-y-2 border-t border-zinc-200/60 bg-white px-3 py-2.5 dark:border-zinc-700/60 dark:bg-zinc-800/50">
+                                              {hasSubcategories
+                                                ? Object.entries(
+                                                    (perms as any)._subcategories,
+                                                  ).map(
+                                                    ([subcat, subPerms]: [
+                                                      string,
+                                                      any,
+                                                    ]) => {
+                                                      const subcatKey = `${department.id}-${category}-${subcat}`;
+                                                      const isSubExpanded =
+                                                        expandedSubcategories.has(
+                                                          subcatKey,
+                                                        );
+                                                      const subcatPerms: string[] =
+                                                        Object.values(subPerms);
+                                                      const allSubChecked =
+                                                        subcatPerms.length > 0 &&
+                                                        subcatPerms.every((perm) =>
+                                                          deptPerms.includes(perm),
+                                                        );
+                                                      const someSubChecked =
+                                                        subcatPerms.some((perm) =>
+                                                          deptPerms.includes(perm),
+                                                        );
+
+                                                      return (
+                                                        <div
+                                                          key={subcat}
+                                                          className="ml-2 overflow-hidden rounded-lg border border-zinc-200/80 dark:border-zinc-700/70"
+                                                        >
+                                                          <div className="flex items-center gap-2 bg-zinc-100/80 px-3 py-1.5 dark:bg-zinc-900/70">
+                                                            <input
+                                                              type="checkbox"
+                                                              checked={allSubChecked}
+                                                              ref={(el) => {
+                                                                if (el) {
+                                                                  el.indeterminate =
+                                                                    someSubChecked &&
+                                                                    !allSubChecked;
+                                                                }
+                                                              }}
+                                                              onChange={() =>
+                                                                togglePermissionList(
+                                                                  department.id,
+                                                                  subcatPerms,
+                                                                )
+                                                              }
+                                                              className="h-4 w-4 shrink-0 rounded border-zinc-300 text-primary focus:ring-primary/40 dark:border-zinc-600"
+                                                            />
+                                                            <button
+                                                              type="button"
+                                                              onClick={() => {
+                                                                setExpandedSubcategories(
+                                                                  (prev) => {
+                                                                    const next =
+                                                                      new Set(
+                                                                        prev,
+                                                                      );
+                                                                    if (
+                                                                      next.has(
+                                                                        subcatKey,
+                                                                      )
+                                                                    )
+                                                                      next.delete(
+                                                                        subcatKey,
+                                                                      );
+                                                                    else
+                                                                      next.add(
+                                                                        subcatKey,
+                                                                      );
+                                                                    return next;
+                                                                  },
+                                                                );
+                                                              }}
+                                                              className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 rounded-md"
+                                                            >
+                                                              <span className="text-xs font-medium text-zinc-900 dark:text-white">
+                                                                {subcat} Sessions
+                                                              </span>
+                                                              <IconChevronDown
+                                                                className={clsx(
+                                                                  "h-3.5 w-3.5 text-zinc-500 transition-transform",
+                                                                  isSubExpanded &&
+                                                                    "rotate-180",
+                                                                )}
+                                                              />
+                                                            </button>
+                                                          </div>
+
+                                                          {isSubExpanded && (
+                                                            <div className="space-y-1.5 border-t border-zinc-200/60 px-3 py-2 dark:border-zinc-700/60">
+                                                              {Object.entries(
+                                                                subPerms,
+                                                              ).map(
+                                                                ([
+                                                                  label,
+                                                                  value,
+                                                                ]: [
+                                                                  string,
+                                                                  any,
+                                                                ]) => (
+                                                                  <label
+                                                                    key={value}
+                                                                    className="flex cursor-pointer items-center gap-2.5 pl-2"
+                                                                  >
+                                                                    <input
+                                                                      type="checkbox"
+                                                                      checked={deptPerms.includes(
+                                                                        value,
+                                                                      )}
+                                                                      onChange={() =>
+                                                                        togglePermission(
+                                                                          department.id,
+                                                                          value,
+                                                                        )
+                                                                      }
+                                                                      className="h-4 w-4 shrink-0 rounded border-zinc-300 text-primary focus:ring-primary/40 dark:border-zinc-600"
+                                                                    />
+                                                                    <span className="text-xs text-zinc-700 dark:text-zinc-200">
+                                                                      {label}
+                                                                    </span>
+                                                                  </label>
+                                                                ),
+                                                              )}
+                                                            </div>
+                                                          )}
+                                                        </div>
+                                                      );
+                                                    },
+                                                  )
+                                                : Object.entries(
+                                                    perms as Record<
+                                                      string,
+                                                      string
+                                                    >,
+                                                  ).map(([label, value]) => (
+                                                    <label
+                                                      key={value}
+                                                      className="flex cursor-pointer items-center gap-2.5 pl-1"
+                                                    >
+                                                      <input
+                                                        type="checkbox"
+                                                        checked={deptPerms.includes(
+                                                          value,
+                                                        )}
+                                                        onChange={() =>
+                                                          togglePermission(
+                                                            department.id,
+                                                            value,
+                                                          )
+                                                        }
+                                                        className="h-4 w-4 shrink-0 rounded border-zinc-300 text-primary focus:ring-primary/40 dark:border-zinc-600"
+                                                      />
+                                                      <span className="text-sm text-zinc-700 dark:text-zinc-200">
+                                                        {label}
+                                                      </span>
+                                                    </label>
+                                                  ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
+                                    },
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => saveDepartment(department.id)}
+                                  className="inline-flex items-center justify-center rounded-xl bg-primary px-3.5 py-2 text-sm font-medium whitespace-nowrap text-white transition-colors hover:bg-primary/90 disabled:opacity-50"
+                                >
+                                  Save Changes
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteDepartment(department.id)}
+                                  className="inline-flex items-center justify-center rounded-xl bg-zinc-100 px-3.5 py-2 text-sm font-medium whitespace-nowrap text-red-600 transition-colors hover:bg-red-50 disabled:opacity-50 dark:bg-white/5 dark:text-red-400 dark:hover:bg-red-500/10"
+                                >
+                                  <IconTrash size={16} className="mr-1.5" />
+                                  Delete Department
+                                </button>
+                              </div>
+                            </div>
+                          </Disclosure.Panel>
+                        </Transition>
+                      </>
+                    )}
+                  </Disclosure>
+                );
+              })}
             </div>
 
             {departments.length === 0 && (
