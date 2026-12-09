@@ -306,6 +306,7 @@ model department {
   quotaDepartments  QuotaDepartment[]
   SessionType       SessionType[]      @relation("SessionTypeTodepartment")
   documents         document[]         @relation("documentTodepartment")
+  permissions String[] @default([])
 
   @@index([leadUserId])
 }
