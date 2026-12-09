@@ -785,7 +785,7 @@ export async function checkGroupRoles(groupID: number) {
     groupCacheStore.delete(groupID);
     const userRoleMap = await buildGroupCache(groupID, trackedRanks).catch(() => {
       successful = false;
-      return new Map<number, { robloxRoleId: number; username: string }>();
+      return new Map<number, { robloxRoleId: number; username: string; picture: string }>();
     });
     const [usersWithRoles, allRoleMembers] = await Promise.all([
       prisma.user.findMany({
