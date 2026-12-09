@@ -184,6 +184,7 @@ export const getServerSideProps: GetServerSideProps = withPermissionCheckSsr(
           id: d.id,
           name: d.name,
           color: d.color,
+          permissions: d.permissions ?? [],
           workspaceGroupId: d.workspaceGroupId,
           leadUserId: d.leadUserId ? Number(d.leadUserId) : null,
           leadUser: d.leadUser
