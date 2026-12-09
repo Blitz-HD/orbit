@@ -2,7 +2,7 @@ FROM node:24-alpine
 
 ARG NODE_OPTIONS="--max-old-space-size=1536"
 ENV NODE_OPTIONS="${NODE_OPTIONS}"
-ARG DATABASE_CONFIGURED=false
+ARG DATABASE_CONFIGURED=true
 ENV NEXT_PUBLIC_DATABASE_CHECK=${DATABASE_CONFIGURED}
 ENV NEXT_TELEMETRY_DISABLED=1
 
@@ -19,6 +19,10 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm exec prisma generate
 
 COPY --chown=node:node . .
+
+ENV SESSION_SECRET="dummy_build_secret_mindestens_32_zeichen_lang_12345"
+ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy"
+ENV NEXTAUTH_URL="http://localhost:3000"
 
 RUN --mount=type=cache,target=/usr/src/app/.next/cache \
     pnpm run build
