@@ -1,5 +1,6 @@
 import { AuthenticatedRequest } from '@/lib/withAuth';
 import prisma from '@/utils/database';
+import { sendResignationStaffingWebhook } from '@/utils/discord/notices';
 import { withPermissionCheck } from '@/utils/permissionsManager';
 import type { NextApiResponse } from 'next';
 
@@ -63,6 +64,13 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
         lastWorkingDay: lastDay,
         reason: reason.trim(),
       },
+    });
+
+    await sendResignationStaffingWebhook({
+      userId: BigInt(req.auth.userId),
+      workspaceGroupId: resignation.workspaceGroupId,
+      lastWorkingDay: resignation.lastWorkingDay,
+      reason: resignation.reason,
     });
 
     return res.status(200).json({
