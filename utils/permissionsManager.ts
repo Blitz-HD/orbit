@@ -139,7 +139,7 @@ async function retryNobloxRequest<T>(
 async function buildGroupCache(
   groupID: number,
   ranks: noblox.Role[],
-): Promise> {
+): Promise< Map<number, { robloxRoleId: number; username: string; picture: string }>> {
   const internalMap = new Map<
     number,
     { robloxRoleId: number; username: string; picture: string; _rank: number }
