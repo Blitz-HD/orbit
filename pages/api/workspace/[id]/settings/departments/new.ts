@@ -14,11 +14,18 @@ const handler = async (req: NextApiRequest, res: NextApiResponse) => {
     return res.status(400).json({ error: 'Invalid workspace ID' });
   }
 
+  const permissions = Array.isArray(req.body?.permissions)
+    ? req.body.permissions.filter(
+        (perm: unknown): perm is string => typeof perm === 'string' && perm.trim().length > 0,
+      )
+    : [];
+
   try {
     const department = await prisma.department.create({
       data: {
         name: 'New Department',
         color: '#6b7280',
+        permissions,
         workspaceGroupId,
       },
     });
