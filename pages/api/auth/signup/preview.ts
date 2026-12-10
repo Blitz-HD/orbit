@@ -1,18 +1,33 @@
-import { AuthenticatedRequest, withAuth } from '@/lib/withAuth';
+import type { AuthenticatedRequest } from '@/lib/withAuth';
 import prisma from '@/utils/database';
 import { getRobloxThumbnail, getRobloxDisplayName } from '@/utils/roblox';
-import type { NextApiRequest, NextApiResponse } from 'next';
+import type { NextApiResponse } from 'next';
 import * as noblox from 'noblox.js';
 
+function normalizeImageUrl(url: string | null | undefined, fallbackUrl: string): string {
+  if (!url) return fallbackUrl;
+  const trimmed = url.trim();
+  if (!trimmed) return fallbackUrl;
+  if (trimmed.startsWith('/')) return trimmed;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) return trimmed;
+  if (trimmed.startsWith('//')) return `https:${trimmed}`;
+  return `https://${trimmed}`;
+}
+
 export default async function handler(req: AuthenticatedRequest, res: NextApiResponse) {
-  if (req.method !== 'POST')
+  if (req.method !== 'POST') {
     return res.status(405).json({ success: false, error: 'Method not allowed' });
+  }
 
   const { username } = req.body;
-  if (!username) return res.status(400).json({ success: false, error: 'Missing username' });
+  if (!username) {
+    return res.status(400).json({ success: false, error: 'Missing username' });
+  }
 
   const userid = (await noblox.getIdFromUsername(username).catch(() => null)) as number | undefined;
-  if (!userid) return res.status(404).json({ success: false, error: 'Username not found' });
+  if (!userid) {
+    return res.status(404).json({ success: false, error: 'Username not found' });
+  }
 
   const existingUser = await prisma.user.findUnique({
     where: { userid: BigInt(userid) },
@@ -30,9 +45,11 @@ export default async function handler(req: AuthenticatedRequest, res: NextApiRes
     getRobloxDisplayName(userid).catch(() => username),
   ]);
 
-  res.status(200).json({
+  const fallbackAvatar = `/api/user/${userid}/avatar`;
+
+  return res.status(200).json({
     success: true,
-    thumbnail: thumbnail || undefined,
+    thumbnail: normalizeImageUrl(thumbnail, fallbackAvatar),
     displayName: displayName || username,
   });
 }
