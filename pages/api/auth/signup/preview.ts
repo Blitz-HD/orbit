@@ -1,8 +1,11 @@
 import type { AuthenticatedRequest } from '@/lib/withAuth';
 import prisma from '@/utils/database';
-import { getRobloxThumbnail, getRobloxDisplayName } from '@/utils/roblox';
+import {
+  getRobloxDisplayName,
+  getRobloxThumbnail,
+  getRobloxUserIdFromUsername,
+} from '@/utils/roblox';
 import type { NextApiResponse } from 'next';
-import * as noblox from 'noblox.js';
 
 function normalizeImageUrl(url: string | null | undefined, fallbackUrl: string): string {
   if (!url) return fallbackUrl;
@@ -20,11 +23,12 @@ export default async function handler(req: AuthenticatedRequest, res: NextApiRes
   }
 
   const { username } = req.body;
-  if (!username) {
+  if (!username || typeof username !== 'string') {
     return res.status(400).json({ success: false, error: 'Missing username' });
   }
 
-  const userid = (await noblox.getIdFromUsername(username).catch(() => null)) as number | undefined;
+  const cleanUsername = username.trim();
+  const userid = await getRobloxUserIdFromUsername(cleanUsername);
   if (!userid) {
     return res.status(404).json({ success: false, error: 'Username not found' });
   }
@@ -42,7 +46,7 @@ export default async function handler(req: AuthenticatedRequest, res: NextApiRes
 
   const [thumbnail, displayName] = await Promise.all([
     getRobloxThumbnail(userid).catch(() => ''),
-    getRobloxDisplayName(userid).catch(() => username),
+    getRobloxDisplayName(userid).catch(() => cleanUsername),
   ]);
 
   const fallbackAvatar = `/api/user/${userid}/avatar`;
@@ -50,6 +54,6 @@ export default async function handler(req: AuthenticatedRequest, res: NextApiRes
   return res.status(200).json({
     success: true,
     thumbnail: normalizeImageUrl(thumbnail, fallbackAvatar),
-    displayName: displayName || username,
+    displayName: displayName || cleanUsername,
   });
 }
