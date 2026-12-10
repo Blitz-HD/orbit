@@ -32,6 +32,7 @@ import {
   IconChevronDown,
   IconChevronUp,
   IconDoorExit,
+  IconPencil,
 } from '@tabler/icons-react';
 import axios from 'axios';
 import moment from 'moment';
@@ -363,6 +364,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     canApproveNotices || workspace.yourPermission?.includes('approve_notices') || false;
   const hasManageAccess =
     canManageNoticesProp || workspace.yourPermission?.includes('manage_notices') || false;
+  const canEditNotices = hasManageAccess || hasApproveAccess;
   const hasApproveResignationsAccess =
     canApproveResignations ||
     workspace.yourPermission?.includes('approve_resignations') ||
@@ -394,12 +396,63 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
   >({});
   const [noticeReviewComments, setNoticeReviewComments] = useState<Record<string, string>>({});
 
+  const [editingNotice, setEditingNotice] = useState<NoticeWithUser | null>(null);
+  const [editStartTime, setEditStartTime] = useState('');
+  const [editEndTime, setEditEndTime] = useState('');
+  const [editReason, setEditReason] = useState('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
   const TYPE_LABELS: Record<string, string> = {
     holiday: 'Holiday',
     sickness: 'Sickness',
     personal: 'Personal',
     school: 'School',
     other: 'Other',
+  };
+
+  const openEditModal = (notice: NoticeWithUser) => {
+    setEditingNotice(notice);
+    setEditStartTime(moment(notice.startTime).format('YYYY-MM-DD'));
+    setEditEndTime(moment(notice.endTime).format('YYYY-MM-DD'));
+    setEditReason(notice.reason ?? '');
+  };
+
+  const saveNoticeEdit = async () => {
+    if (!id || !editingNotice || !editStartTime || !editEndTime || !editReason.trim()) {
+      toast.error('Please fill in all fields');
+      return;
+    }
+    if (editStartTime > editEndTime) {
+      toast.error('End date must be on or after start date');
+      return;
+    }
+
+    const start = parseDateInputStart(editStartTime);
+    const end = parseDateInputEnd(editEndTime);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      toast.error('Invalid date');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const res = await axios.post(`/api/workspace/${id}/activity/notices/edit`, {
+        id: editingNotice.id,
+        startTime: start.getTime(),
+        endTime: end.getTime(),
+        reason: editReason.trim(),
+      });
+
+      if (res.data.success) {
+        toast.success('Notice updated!');
+        setEditingNotice(null);
+        window.location.reload();
+      }
+    } catch (error: any) {
+      toast.error(error.response?.data?.error || 'Failed to edit notice');
+    } finally {
+      setIsSavingEdit(false);
+    }
   };
 
   const createNotice = async () => {
@@ -1125,27 +1178,49 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                               placeholder='Add a review comment (optional)'
                             />
                           </div>
-                          <div className='flex gap-2 mt-4'>
+                          <div className='flex flex-wrap gap-2 mt-4'>
                             <button
                               onClick={() => updateNotice(notice.id, 'approve')}
-                              className='flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors'
+                              className='flex-1 min-w-[110px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors'
                             >
                               <IconCheck className='w-4 h-4' />
                               Approve
                             </button>
                             <button
                               onClick={() => updateNotice(notice.id, 'deny')}
-                              className='flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors'
+                              className='flex-1 min-w-[110px] inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors'
                             >
                               <IconX className='w-4 h-4' />
                               Deny
                             </button>
+                            {canEditNotices && (
+                              <button
+                                type='button'
+                                onClick={() => openEditModal(notice)}
+                                className='inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors'
+                              >
+                                <IconPencil className='w-4 h-4' />
+                                Edit
+                              </button>
+                            )}
                           </div>
                         </>
                       ) : (
-                        <p className='text-xs text-zinc-500 dark:text-zinc-400 pt-1'>
-                          You don&apos;t have permission to approve notices.
-                        </p>
+                        <div className='flex items-center justify-between gap-2 pt-1'>
+                          <p className='text-xs text-zinc-500 dark:text-zinc-400'>
+                            You don&apos;t have permission to approve notices.
+                          </p>
+                          {canEditNotices && (
+                            <button
+                              type='button'
+                              onClick={() => openEditModal(notice)}
+                              className='inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors'
+                            >
+                              <IconPencil className='w-3.5 h-3.5' />
+                              Edit
+                            </button>
+                          )}
+                        </div>
                       )}
                     </SessionsPanel>
                   ))}
@@ -1209,14 +1284,25 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                               {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')} · {notice.reason}
                             </p>
                           </div>
-                          {hasManageAccess && (
-                            <button
-                              onClick={() => updateNotice(notice.id, 'cancel')}
-                              className='shrink-0 px-3 py-1.5 text-xs font-medium rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors'
-                            >
-                              Revoke
-                            </button>
-                          )}
+                          <div className='flex items-center gap-2 shrink-0'>
+                            {canEditNotices && (
+                              <button
+                                type='button'
+                                onClick={() => openEditModal(notice)}
+                                className='px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors'
+                              >
+                                Edit
+                              </button>
+                            )}
+                            {hasManageAccess && (
+                              <button
+                                onClick={() => updateNotice(notice.id, 'cancel')}
+                                className='px-3 py-1.5 text-xs font-medium rounded-lg bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors'
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </SessionsPanel>
                     ))}
@@ -1281,14 +1367,25 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                               {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')} · {notice.reason}
                             </p>
                           </div>
-                          {hasManageAccess && (
-                            <button
-                              onClick={() => updateNotice(notice.id, 'cancel')}
-                              className='shrink-0 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 dark:bg-zinc-800 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors'
-                            >
-                              Revoke
-                            </button>
-                          )}
+                          <div className='flex items-center gap-2 shrink-0'>
+                            {canEditNotices && (
+                              <button
+                                type='button'
+                                onClick={() => openEditModal(notice)}
+                                className='px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors'
+                              >
+                                Edit
+                              </button>
+                            )}
+                            {hasManageAccess && (
+                              <button
+                                onClick={() => updateNotice(notice.id, 'cancel')}
+                                className='px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 dark:bg-zinc-800 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors'
+                              >
+                                Revoke
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </SessionsPanel>
                     ))}
@@ -1335,6 +1432,80 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
           </>
         )}
       </SessionsPageShell>
+
+      {editingNotice && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4'>
+          <div className='w-full max-w-md rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-6 shadow-xl'>
+            <div className='flex items-center justify-between mb-4'>
+              <div>
+                <h3 className='text-base font-semibold text-zinc-900 dark:text-white'>
+                  Edit LOA
+                </h3>
+                <p className='text-xs text-zinc-500 dark:text-zinc-400 mt-0.5'>
+                  {editingNotice.user?.username}
+                </p>
+              </div>
+              <button
+                type='button'
+                onClick={() => setEditingNotice(null)}
+                className='p-1.5 rounded-lg text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+              >
+                <IconX className='w-4 h-4' />
+              </button>
+            </div>
+
+            <div className='grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4'>
+              <div>
+                <label className={sessionFormLabelClass}>Start date</label>
+                <input
+                  type='date'
+                  value={editStartTime}
+                  onChange={(e) => setEditStartTime(e.target.value)}
+                  className={sessionFormInputClass}
+                />
+              </div>
+              <div>
+                <label className={sessionFormLabelClass}>End date</label>
+                <input
+                  type='date'
+                  value={editEndTime}
+                  onChange={(e) => setEditEndTime(e.target.value)}
+                  min={editStartTime}
+                  className={sessionFormInputClass}
+                />
+              </div>
+            </div>
+
+            <div className='mb-5'>
+              <label className={sessionFormLabelClass}>Reason</label>
+              <textarea
+                value={editReason}
+                onChange={(e) => setEditReason(e.target.value)}
+                rows={3}
+                className={sessionFormInputClass + ' resize-none'}
+              />
+            </div>
+
+            <div className='flex justify-end gap-2'>
+              <button
+                type='button'
+                onClick={() => setEditingNotice(null)}
+                className={sessionSecondaryButtonClass}
+              >
+                Cancel
+              </button>
+              <button
+                type='button'
+                onClick={saveNoticeEdit}
+                disabled={isSavingEdit || !editStartTime || !editEndTime || !editReason.trim()}
+                className={sessionPrimaryButtonClass}
+              >
+                {isSavingEdit ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 };
