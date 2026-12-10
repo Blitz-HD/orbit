@@ -62,7 +62,7 @@ const Login: NextPage = () => {
         progress={
           mode === 'signup' ? { current: signUpStep, total: SIGN_UP_STEP_COUNT } : undefined
         }
-        contentKey={mode === 'signin' ? mode : `${mode}-${signUpStep}`}
+        contentKey={mode}
       >
         {mode === 'signin' ? (
           <SignInForm
