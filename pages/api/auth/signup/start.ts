@@ -1,9 +1,10 @@
 import prisma from '@/utils/database';
 import { checkRateLimit, sendRateLimitExceeded } from '@/utils/rateLimit';
-import { getRobloxThumbnail, getRobloxUserIdFromUsername } from '@/utils/roblox';
-import { getDisplayName } from '@/utils/userinfoEngine';
+import { getRobloxThumbnail } from '@/utils/roblox';
+import { getUsername, getDisplayName } from '@/utils/userinfoEngine';
 import { generateVerificationCode } from '@/utils/verification';
 import type { NextApiRequest, NextApiResponse } from 'next';
+import * as noblox from 'noblox.js';
 
 type Data = {
   success: boolean;
@@ -25,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
   const { username } = req.body;
   if (!username) return res.status(400).json({ success: false, error: 'Missing username' });
 
-  const userid = await getRobloxUserIdFromUsername(username).catch(() => null);
+  const userid = (await noblox.getIdFromUsername(username).catch(() => null)) as number | undefined;
   if (!userid) return res.status(404).json({ success: false, error: 'Username not found' });
 
   const existingUser = await prisma.user.findUnique({
