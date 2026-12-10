@@ -1,7 +1,7 @@
 import cache from '@/utils/cache';
 import prisma from '@/utils/database';
+import { getRobloxUserIdFromUsername } from '@/utils/roblox';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import * as noblox from 'noblox.js';
 
 type Data = {
   success: boolean;
@@ -19,7 +19,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   const { username } = req.body;
 
-  if (!username) {
+  if (!username || typeof username !== 'string') {
     return res.status(400).json({
       success: false,
       error: 'Missing username',
@@ -27,13 +27,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
   }
 
   try {
-    const usernameKey = username.toLowerCase();
+    const cleanUsername = username.trim();
+    const usernameKey = cleanUsername.toLowerCase();
 
     let userid: number | null = await cache.get<number>(`roblox:id:${usernameKey}`);
 
     if (!userid) {
-      const resolved = await noblox.getIdFromUsername(username).catch(() => null);
-      userid = typeof resolved === 'number' ? resolved : null;
+      userid = await getRobloxUserIdFromUsername(cleanUsername);
 
       if (!userid) {
         return res.status(404).json({
@@ -78,7 +78,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     if (existingUser.registered || existingUser.hasPassword) {
       return res.status(400).json({
         success: false,
-        error: `User ${username} is already registered. Please use the login form instead.`,
+        error: `User ${cleanUsername} is already registered. Please use the login form instead.`,
         available: false,
       });
     }
