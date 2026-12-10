@@ -161,6 +161,42 @@ export async function getUserRank(
   }
 }
 
+export async function getRobloxUserIdFromUsername(username: string): Promise<number | null> {
+  const clean = username.trim();
+  if (!clean) return null;
+
+  try {
+    const res = await axios.post(
+      'https://users.roblox.com/v1/usernames/users',
+      {
+        usernames: [clean],
+        excludeBannedUsers: false,
+      },
+      {
+        timeout: TIMEOUT_MS,
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+      },
+    );
+
+    const id = res.data?.data?.[0]?.id;
+    if (typeof id === 'number') return id;
+  } catch (error) {
+    console.warn(`[getRobloxUserIdFromUsername] Direct lookup failed for "${clean}":`, error);
+  }
+
+  try {
+    await waitForNobloxRateLimit();
+    const fallbackId = await withTimeout<number>(noblox.getIdFromUsername(clean));
+    return typeof fallbackId === 'number' ? fallbackId : null;
+  } catch (nobloxError) {
+    console.error(`[getRobloxUserIdFromUsername] Failed for "${clean}":`, nobloxError);
+    return null;
+  }
+}
+
 function userInfoFromNobloxPayload(userInfo: any): RobloxUserInfo {
   const username = userInfo?.Username ?? userInfo?.name ?? 'Unknown User';
   const displayName =
