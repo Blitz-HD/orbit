@@ -161,42 +161,6 @@ export async function getUserRank(
   }
 }
 
-export async function getRobloxUserIdFromUsername(username: string): Promise<number | null> {
-  const clean = username.trim();
-  if (!clean) return null;
-
-  try {
-    const res = await axios.post(
-      'https://users.roblox.com/v1/usernames/users',
-      {
-        usernames: [clean],
-        excludeBannedUsers: false,
-      },
-      {
-        timeout: TIMEOUT_MS,
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-      },
-    );
-
-    const id = res.data?.data?.[0]?.id;
-    if (typeof id === 'number') return id;
-  } catch (error) {
-    console.warn(`[getRobloxUserIdFromUsername] Direct lookup failed for "${clean}":`, error);
-  }
-
-  try {
-    await waitForNobloxRateLimit();
-    const fallbackId = await withTimeout<number>(noblox.getIdFromUsername(clean));
-    return typeof fallbackId === 'number' ? fallbackId : null;
-  } catch (nobloxError) {
-    console.error(`[getRobloxUserIdFromUsername] Failed for "${clean}":`, nobloxError);
-    return null;
-  }
-}
-
 function userInfoFromNobloxPayload(userInfo: any): RobloxUserInfo {
   const username = userInfo?.Username ?? userInfo?.name ?? 'Unknown User';
   const displayName =
@@ -212,47 +176,35 @@ export async function getRobloxUserInfo(
   id: number | bigint,
   apiKey?: string,
 ): Promise<RobloxUserInfo> {
-  const userId = Number(id);
-
-  const fromRobloxUsersApi = async (): Promise<RobloxUserInfo | null> => {
-    try {
-      const res = await axios.get(`https://users.roblox.com/v1/users/${userId}`, {
-        timeout: TIMEOUT_MS,
-      });
-      const username = res.data?.name ?? 'Unknown User';
-      const displayName = res.data?.displayName ?? res.data?.name ?? 'Unknown User';
-      return { username, displayName };
-    } catch {
-      return null;
-    }
+  const fromNoblox = async () => {
+    await waitForNobloxRateLimit();
+    const userInfo = await withTimeout<any>(noblox.getUserInfo(Number(id)));
+    return userInfoFromNobloxPayload(userInfo);
   };
 
-  if (apiKey) {
+  if (!apiKey) {
     try {
-      const Client = await initiateClient(apiKey);
-      const userInfo = await withTimeout<any>(Client.users.get(id.toString()));
-      return {
-        username: userInfo.name ?? 'Unknown User',
-        displayName: userInfo.displayName ?? userInfo.name ?? 'Unknown User',
-      };
-    } catch (openCloudError) {
-      console.warn(
-        `[getRobloxUserInfo] OpenCloud failed for user ${id}, trying users API:`,
-        openCloudError,
-      );
+      return await fromNoblox();
+    } catch (error) {
+      console.error(`Error getting user info for user ${id}:`, error);
+      return { username: 'Unknown User', displayName: 'Unknown User' };
     }
   }
 
-  const directInfo = await fromRobloxUsersApi();
-  if (directInfo) return directInfo;
-
   try {
-    await waitForNobloxRateLimit();
-    const userInfo = await withTimeout<any>(noblox.getUserInfo(userId));
-    return userInfoFromNobloxPayload(userInfo);
-  } catch (nobloxError) {
-    console.error(`[getRobloxUserInfo] user ${id} failed:`, nobloxError);
-    return { username: 'Unknown User', displayName: 'Unknown User' };
+    const Client = await initiateClient(apiKey);
+    const userInfo = await withTimeout<any>(Client.users.get(id.toString()));
+    return {
+      username: userInfo.name ?? 'Unknown User',
+      displayName: userInfo.displayName ?? userInfo.name ?? 'Unknown User',
+    };
+  } catch (openCloudError) {
+    try {
+      return await fromNoblox();
+    } catch (nobloxError) {
+      console.error(`[getRobloxUserInfo] user ${id} failed after noblox fallback:`, nobloxError);
+      return { username: 'Unknown User', displayName: 'Unknown User' };
+    }
   }
 }
 
@@ -474,21 +426,15 @@ export async function rankChange(
   }
 }
 
-export async function getRobloxThumbnail(id: number | bigint): Promise<string> {
-  const fallback = `/api/user/${id}/avatar`;
+export async function getRobloxThumbnail(id: number | bigint): Promise<string | null> {
   try {
     const thumbnail = await axios.get(
       `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${id}&size=720x720&format=Png&isCircular=false`,
-      { timeout: TIMEOUT_MS },
     );
-    const entry = thumbnail.data?.data?.[0];
-    if (entry?.state === 'Completed' && entry?.imageUrl) {
-      return entry.imageUrl;
-    }
-    return fallback;
+    return thumbnail.data.data[0].state == 'Completed' ? thumbnail.data.data[0].imageUrl : '';
   } catch (error) {
     console.error(`Error getting thumbnail for user ${id}:`, error);
-    return fallback;
+    return null;
   }
 }
 
