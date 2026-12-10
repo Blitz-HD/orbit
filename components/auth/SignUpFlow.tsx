@@ -86,7 +86,7 @@ export default function SignUpFlow({
     return (
       <IdentityStep
         identity={identity}
-        title={`Is ${identity.displayName} correct?`}
+        title={`Is ${identity?.displayName || ''} correct?`}
         subtitle='Confirm this is your Roblox account, then choose a password.'
         confirmLabel='Yes, continue'
         onBack={() => onStepChange(0)}
