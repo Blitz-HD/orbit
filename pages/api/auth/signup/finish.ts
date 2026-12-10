@@ -2,16 +2,24 @@ import { setSessionCookie } from '@/utils/authCookies';
 import fetchAvatar from '@/utils/avatar';
 import prisma from '@/utils/database';
 import { checkRateLimit, sendRateLimitExceeded } from '@/utils/rateLimit';
-import { getRobloxThumbnail } from '@/utils/roblox';
 import { createSession } from '@/utils/session';
+import { getUsername } from '@/utils/userinfoEngine';
 import bcryptjs from 'bcryptjs';
 import type { NextApiRequest, NextApiResponse } from 'next';
-import * as noblox from 'noblox.js';
 
 type Data = {
   success: boolean;
   error?: string;
 };
+
+async function getRobloxBlurb(userId: number): Promise<string> {
+  const response = await fetch(`https://users.roblox.com/v1/users/${userId}`);
+  if (!response.ok) {
+    throw new Error(`Failed to fetch Roblox profile (${response.status})`);
+  }
+  const data = (await response.json()) as { description?: string };
+  return data.description ?? '';
+}
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse<Data>) {
   if (req.method !== 'POST')
@@ -53,7 +61,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   let blurb: string;
   try {
-    blurb = await noblox.getBlurb(userid);
+    blurb = await getRobloxBlurb(userid);
   } catch {
     return res.status(400).json({
       success: false,
@@ -72,7 +80,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
   try {
     const hashedPassword = await bcryptjs.hash(password, 10);
     const thumbnail = await fetchAvatar(userid).catch(() => undefined);
-    const username = await noblox.getUsernameFromId(userid).catch(() => undefined);
+    const username = await getUsername(userid).catch(() => undefined);
 
     await prisma.user.upsert({
       where: { userid: BigInt(userid) },
