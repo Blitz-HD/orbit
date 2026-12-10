@@ -1,5 +1,4 @@
 import { getAvatarBgColor } from '@/utils/avatarColor';
-import Image from 'next/image';
 import { useEffect, useState } from 'react';
 
 import AuthButton from './AuthButton';
@@ -7,7 +6,7 @@ import AuthHeading from './AuthHeading';
 import type { Identity } from './types';
 
 type IdentityStepProps = {
-  identity: Identity;
+  identity?: Identity | null;
   title: string;
   subtitle: string;
   confirmLabel: string;
@@ -25,25 +24,26 @@ export default function IdentityStep({
 }: IdentityStepProps) {
   const [imgFailed, setImgFailed] = useState(false);
 
+  const thumbnail = identity?.thumbnail ?? '';
+  const displayName = identity?.displayName ?? '';
+
   useEffect(() => {
     setImgFailed(false);
-  }, [identity.thumbnail]);
+  }, [thumbnail]);
 
-  const showImage = Boolean(identity.thumbnail) && !imgFailed;
+  const showImage = Boolean(thumbnail) && !imgFailed;
 
   return (
     <>
       <div
         className='mb-6 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl p-2'
-        style={{ backgroundColor: getAvatarBgColor(identity.displayName) }}
+        style={{ backgroundColor: getAvatarBgColor(displayName) }}
       >
         {showImage ? (
-          <Image
-            src={identity.thumbnail}
-            alt=''
-            width={96}
-            height={96}
-            unoptimized
+          <img
+            src={thumbnail}
+            alt={displayName}
+            referrerPolicy='no-referrer'
             onError={() => setImgFailed(true)}
             className='h-full w-full object-contain object-bottom'
           />
