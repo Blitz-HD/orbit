@@ -53,7 +53,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   let blurb: string;
   try {
-    blurb = await noblox.getBlurb(userid);
+    blurb = (await noblox.getBlurb(userid)) ?? '';
   } catch {
     return res.status(400).json({
       success: false,
