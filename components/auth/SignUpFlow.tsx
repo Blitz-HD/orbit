@@ -1,79 +1,119 @@
-import { getAvatarBgColor } from '@/utils/avatarColor';
-import { useEffect, useState } from 'react';
+import { useUsernameAvailability } from '@/hooks/useUsernameAvailability';
+import { getApiErrorMessage } from '@/utils/apiErrorMessage';
+import axios from 'axios';
+import { useState } from 'react';
 
-import AuthButton from './AuthButton';
-import AuthHeading from './AuthHeading';
+import CodeVerification from './CodeVerification';
+import IdentityStep from './IdentityStep';
+import NewPasswordForm from './NewPasswordForm';
+import type { AvailableProviders } from './OAuthButtons';
+import type { SignUpStep, Verification } from './signup/types';
+import UsernameStep from './signup/UsernameStep';
+import { EMPTY_IDENTITY } from './types';
 import type { Identity } from './types';
 
-type IdentityStepProps = {
-  identity?: Identity | null;
-  title: string;
-  subtitle: string;
-  confirmLabel: string;
-  onBack: () => void;
-  onContinue: () => void;
+type SignUpFlowProps = {
+  step: SignUpStep;
+  onStepChange: (step: SignUpStep) => void;
+  providers: AvailableProviders;
+  oauthOnly: boolean;
+  onComplete: () => void;
+  onSignIn: () => void;
 };
 
-export default function IdentityStep({
-  identity,
-  title,
-  subtitle,
-  confirmLabel,
-  onBack,
-  onContinue,
-}: IdentityStepProps) {
-  const [imgFailed, setImgFailed] = useState(false);
+export default function SignUpFlow({
+  step,
+  onStepChange,
+  providers,
+  oauthOnly,
+  onComplete,
+  onSignIn,
+}: SignUpFlowProps) {
+  const { availability, check } = useUsernameAvailability();
+  const [username, setUsername] = useState('');
+  const [identity, setIdentity] = useState<Identity>(EMPTY_IDENTITY);
+  const [password, setPassword] = useState('');
+  const [verification, setVerification] = useState<Verification | null>(null);
 
-  const thumbnail = identity?.thumbnail ?? '';
-  const displayName = identity?.displayName ?? '';
+  const startVerification = async (nextPassword: string) => {
+    try {
+      const { data } = await axios.post('/api/auth/signup/start', { username });
+      setPassword(nextPassword);
+      setVerification({ code: data.code, userId: data.userid });
+      onStepChange(3);
+      return null;
+    } catch (error) {
+      return getApiErrorMessage(error, 'Unexpected error occurred.');
+    }
+  };
 
-  useEffect(() => {
-    setImgFailed(false);
-  }, [thumbnail]);
+  const finishSignUp = async (current: Verification) => {
+    try {
+      const { data } = await axios.post('/api/auth/signup/finish', {
+        password,
+        code: current.code,
+        userid: current.userId,
+      });
 
-  const showImage = Boolean(thumbnail) && !imgFailed;
+      if (!data.success) return 'Verification failed. Please try again.';
+
+      onComplete();
+      return null;
+    } catch (error) {
+      return getApiErrorMessage(error, 'Verification not found. Please try again.');
+    }
+  };
+
+  if (step === 0) {
+    return (
+      <UsernameStep
+        username={username}
+        availability={availability}
+        providers={providers}
+        oauthOnly={oauthOnly}
+        onUsernameChange={check}
+        onContinue={(nextUsername, nextIdentity) => {
+          setUsername(nextUsername);
+          setIdentity(nextIdentity);
+          onStepChange(1);
+        }}
+        onSignIn={onSignIn}
+      />
+    );
+  }
+
+  if (step === 1) {
+    return (
+      <IdentityStep
+        identity={identity}
+        title={`Is ${identity.displayName} correct?`}
+        subtitle='Confirm this is your Roblox account, then choose a password.'
+        confirmLabel='Yes, continue'
+        onBack={() => onStepChange(0)}
+        onContinue={() => onStepChange(2)}
+      />
+    );
+  }
+
+  if (step === 3 && verification) {
+    return (
+      <CodeVerification
+        title='Verify your account'
+        subtitle='Paste this code into your Roblox profile bio, then click Verify.'
+        code={verification.code}
+        onBack={() => onStepChange(2)}
+        onVerify={() => finishSignUp(verification)}
+      />
+    );
+  }
 
   return (
-    <>
-      <div
-        className='mb-6 flex h-24 w-24 items-center justify-center overflow-hidden rounded-3xl p-2'
-        style={{ backgroundColor: getAvatarBgColor(displayName) }}
-      >
-        {showImage ? (
-          <img
-            src={thumbnail}
-            alt={displayName}
-            referrerPolicy='no-referrer'
-            onError={() => setImgFailed(true)}
-            className='h-full w-full object-contain object-bottom'
-          />
-        ) : (
-          <span className='text-3xl font-medium text-zinc-500'>?</span>
-        )}
-      </div>
-
-      <AuthHeading
-        title={title}
-        subtitle={subtitle}
-      />
-
-      <div className='space-y-1'>
-        <AuthButton
-          type='button'
-          className='w-full'
-          onClick={onContinue}
-        >
-          {confirmLabel}
-        </AuthButton>
-        <AuthButton
-          type='button'
-          variant='ghost'
-          className='w-full'
-          onClick={onBack}
-        >
-          Back
-        </AuthButton>
-      </div>
-    </>
+    <NewPasswordForm
+      title='Set a password'
+      subtitle='Choose a secure password for your account.'
+      submitLabel='Continue'
+      onSubmit={startVerification}
+      onBack={() => onStepChange(1)}
+    />
   );
 }
