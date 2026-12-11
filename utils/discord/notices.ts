@@ -30,6 +30,13 @@ type NoticeEditedWebhookInput = {
   reason: string | null;
 };
 
+type DiscordTimestampStyle = 't' | 'T' | 'd' | 'D' | 'f' | 'F' | 'R';
+
+function formatDiscordTimestamp(date: Date, style: DiscordTimestampStyle = 'D'): string {
+  const unixSeconds = Math.floor(date.getTime() / 1000);
+  return `<t:${unixSeconds}:${style}>`;
+}
+
 export async function sendNoticeEditedStaffingWebhook(data: NoticeEditedWebhookInput) {
   const [{ userLabel, departmentsText }, editorUsername, editorDisplayName] =
     await Promise.all([
@@ -45,16 +52,12 @@ export async function sendNoticeEditedStaffingWebhook(data: NoticeEditedWebhookI
 
   const oldRange =
     data.oldStartTime && data.oldEndTime
-      ? `${data.oldStartTime.toISOString().slice(0, 10)} – ${data.oldEndTime
-          .toISOString()
-          .slice(0, 10)}`
+      ? `${formatDiscordTimestamp(data.oldStartTime, 'D')} – ${formatDiscordTimestamp(data.oldEndTime, 'D')}`
       : 'Unknown';
 
   const newRange =
     data.newStartTime && data.newEndTime
-      ? `${data.newStartTime.toISOString().slice(0, 10)} – ${data.newEndTime
-          .toISOString()
-          .slice(0, 10)}`
+      ? `${formatDiscordTimestamp(data.newStartTime, 'D')} – ${formatDiscordTimestamp(data.newEndTime, 'D')}`
       : 'Unknown';
 
   const fields: Array<{ name: string; value: string; inline: boolean }> = [
@@ -179,9 +182,7 @@ export async function sendNoticeStaffingWebhook(notice: NoticeWebhookInput) {
             { name: 'Department', value: departmentsText, inline: true },
             {
               name: 'Duration',
-              value: `${notice.startTime.toISOString().slice(0, 10)} – ${notice.endTime
-                .toISOString()
-                .slice(0, 10)}`,
+              value: `${formatDiscordTimestamp(notice.startTime, 'D')} – ${formatDiscordTimestamp(notice.endTime, 'D')}`,
               inline: false,
             },
             { name: 'Reason', value: notice.reason || 'No reason provided' },
@@ -217,7 +218,7 @@ export async function sendResignationStaffingWebhook(
             { name: 'Department', value: departmentsText, inline: true },
             {
               name: 'Last Working Day',
-              value: resignation.lastWorkingDay.toISOString().slice(0, 10),
+              value: formatDiscordTimestamp(resignation.lastWorkingDay, 'D'),
               inline: false,
             },
             { name: 'Reason', value: resignation.reason || 'No reason provided' },
