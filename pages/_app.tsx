@@ -3,7 +3,6 @@ import {
   applyAccountPreferences,
   readAccountPreferences,
 } from '@/components/account/types';
-import HelpFloatingButton from '@/components/help/HelpFloatingButton';
 import { HelpProvider } from '@/components/help/HelpProvider';
 
 import '@/styles/globals.scss';
@@ -227,8 +226,6 @@ function Orbit({ Component, pageProps }: AppPropsWithLayout) {
 
                   <Component {...pageProps} />
                 </main>
-
-                <HelpFloatingButton />
               </HelpProvider>
             </Layout>
           )}
