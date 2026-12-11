@@ -188,43 +188,43 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 
   if (req.method === 'PATCH') {
-    const { noticeId, approved, reviewComment } = req.body;
+    const { resignationId, approved, reviewComment } = req.body;
 
-    if (!noticeId) {
+    if (!resignationId) {
       return res.status(400).json({
         success: false,
-        error: 'Notice ID is required',
+        error: 'Resignation ID is required',
       });
     }
 
     try {
-      const notice = await prisma.inactivityNotice.findFirst({
+      const resignation = await prisma.staffResignation.findFirst({
         where: {
-          id: noticeId,
+          id: resignationId,
           workspaceGroupId: workspaceId,
         },
       });
 
-      if (!notice) {
+      if (!resignation) {
         return res.status(404).json({
           success: false,
-          error: 'Inactivity notice not found',
+          error: 'Resignation not found',
         });
       }
 
-      if (notice.revoked) {
+      if (resignation.reviewed) {
         return res.status(409).json({
           success: false,
-          error: 'Cannot update a revoked notice',
+          error: 'Resignation has already been reviewed',
         });
       }
 
-      const updatedNotice = await prisma.inactivityNotice.update({
+      const updatedResignation = await prisma.staffResignation.update({
         where: {
-          id: noticeId,
+          id: resignationId,
         },
         data: {
-          approved: approved !== undefined ? approved : notice.approved,
+          approved: approved !== undefined ? approved : resignation.approved,
           reviewed: true,
           reviewComment: reviewComment || null,
         },
@@ -240,19 +240,17 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       return res.status(200).json({
         success: true,
         data: {
-          id: updatedNotice.id,
-          userId: updatedNotice.userId,
-          username: updatedNotice.user.username,
-          approved: updatedNotice.approved,
-          reviewed: updatedNotice.reviewed,
-          reviewComment: updatedNotice.reviewComment,
-          startTime: updatedNotice.startTime,
-          endTime: updatedNotice.endTime,
-          revoked: updatedNotice.revoked,
+          id: updatedResignation.id,
+          userId: updatedResignation.userId,
+          username: updatedResignation.user.username,
+          approved: updatedResignation.approved,
+          reviewed: updatedResignation.reviewed,
+          reviewComment: updatedResignation.reviewComment,
+          lastWorkingDay: updatedResignation.lastWorkingDay,
         },
       });
     } catch (error) {
-      console.error('Error updating inactivity notice:', error);
+      console.error('Error updating resignation:', error);
       return res.status(500).json({ success: false, error: 'Internal server error' });
     }
   }
