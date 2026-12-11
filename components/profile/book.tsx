@@ -54,6 +54,16 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
   const [loadingRanks, setLoadingRanks] = useState(false);
   const [localBook, setLocalBook] = useState<any[]>(userBook || []);
 
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editTarget, setEditTarget] = useState<any | null>(null);
+  const [editText, setEditText] = useState('');
+  const [isEditing, setIsEditing] = useState(false);
+
+  const [showRedactModal, setShowRedactModal] = React.useState(false);
+  const [redactTarget, setRedactTarget] = React.useState<any | null>(null);
+  const [showDeleteModal, setShowDeleteModal] = React.useState(false);
+  const [deleteTarget, setDeleteTarget] = React.useState<any | null>(null);
+
   useEffect(() => {
     setLocalBook(userBook || []);
   }, [userBook]);
@@ -156,7 +166,6 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
       router.reload();
     } catch (error: any) {
       console.error('Error adding note:', error);
-      // log server response body for debugging
       try {
         console.error('Server response:', error?.response?.data);
       } catch (e) {}
@@ -263,6 +272,84 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
     }
   };
 
+  const canEditEntry = (entry: any) => {
+    if (isSelf || !logbookPermissions) return false;
+    switch (entry.type) {
+      case 'note':
+        return Boolean(logbookPermissions.note);
+      case 'warning':
+        return Boolean(logbookPermissions.warning);
+      case 'promotion':
+        return Boolean(logbookPermissions.promotion);
+      case 'demotion':
+        return Boolean(logbookPermissions.demotion);
+      case 'rank_change':
+        return Boolean(logbookPermissions.promotion || logbookPermissions.rank);
+      case 'termination':
+        return Boolean(logbookPermissions.termination);
+      default:
+        return false;
+    }
+  };
+
+  const editEntry = (entry: any) => {
+    const parsed = parseEntryReason(entry.reason);
+    setEditTarget(entry);
+    setEditText(parsed.text);
+    setShowEditModal(true);
+  };
+
+  const confirmEditEntry = async () => {
+    if (!editTarget) return;
+    if (!editText.trim()) {
+      toast.error('Please enter a note.');
+      return;
+    }
+
+    setIsEditing(true);
+    try {
+      const response = await axios.post(
+        `/api/workspace/${id}/userbook/${router.query.uid}/${editTarget.id}/edit`,
+        { text: editText.trim() },
+      );
+      if (response.data.success) {
+        toast.success('Entry updated!');
+        const updatedEntry = response.data.entry;
+        setLocalBook((prev) =>
+          prev.map((e) =>
+            e.id === editTarget.id
+              ? {
+                  ...e,
+                  ...(updatedEntry || {}),
+                  reason:
+                    updatedEntry?.reason ??
+                    JSON.stringify({
+                      ...(() => {
+                        try {
+                          const p = JSON.parse(e.reason);
+                          return typeof p === 'object' && p ? p : {};
+                        } catch {
+                          return {};
+                        }
+                      })(),
+                      text: editText.trim(),
+                    }),
+                }
+              : e,
+          ),
+        );
+        if (onRefetch) onRefetch();
+        setShowEditModal(false);
+        setEditTarget(null);
+      }
+    } catch (error: any) {
+      const raw = error?.response?.data?.error || 'Failed to update entry.';
+      toast.error(typeof raw === 'object' ? JSON.stringify(raw) : String(raw));
+    } finally {
+      setIsEditing(false);
+    }
+  };
+
   const redactEntry = async (entry: any) => {
     setRedactTarget(entry);
     setShowRedactModal(true);
@@ -272,11 +359,6 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
     setDeleteTarget(entry);
     setShowDeleteModal(true);
   };
-
-  const [showRedactModal, setShowRedactModal] = React.useState(false);
-  const [redactTarget, setRedactTarget] = React.useState<any | null>(null);
-  const [showDeleteModal, setShowDeleteModal] = React.useState(false);
-  const [deleteTarget, setDeleteTarget] = React.useState<any | null>(null);
 
   const confirmRedact = async () => {
     if (!redactTarget) return;
@@ -336,15 +418,6 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
       return `${beforeText} → ${afterText}`;
     }
     return null;
-  };
-
-  const entryAccent: Record<string, string> = {
-    note: 'border-l-zinc-400 dark:border-l-zinc-500',
-    warning: 'border-l-amber-400 dark:border-l-amber-500',
-    promotion: 'border-l-primary',
-    demotion: 'border-l-red-400 dark:border-l-red-500',
-    rank_change: 'border-l-blue-400 dark:border-l-blue-500',
-    termination: 'border-l-red-600 dark:border-l-red-600',
   };
 
   const entryBadge: Record<string, string> = {
@@ -681,8 +754,19 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
                         )}
                       </p>
                     </div>
-                    {(logbookPermissions?.redact || logbookPermissions?.delete) && (
+                    {(canEditEntry(entry) ||
+                      logbookPermissions?.redact ||
+                      logbookPermissions?.delete) && (
                       <div className='flex shrink-0 flex-col items-end gap-1'>
+                        {canEditEntry(entry) && (
+                          <button
+                            type='button'
+                            onClick={() => editEntry(entry)}
+                            className='rounded-lg bg-zinc-500/10 px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-500/20 dark:text-zinc-300'
+                          >
+                            Edit
+                          </button>
+                        )}
                         {logbookPermissions?.redact && (
                           <button
                             type='button'
@@ -708,6 +792,65 @@ const Book: FC<Props> = ({ userBook, onRefetch, logbookPermissions, isSelf }) =>
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {showEditModal && editTarget && (
+        <div className='fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm'>
+          <div className='w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-zinc-900'>
+            <div className='mb-4 flex items-center gap-3'>
+              <div className='flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10'>
+                <IconPencil className='h-5 w-5 text-primary' />
+              </div>
+              <div>
+                <h2 className='text-base font-semibold text-zinc-900 dark:text-white'>
+                  Edit {getEntryTitle(editTarget.type).toLowerCase()}
+                </h2>
+                <p className='text-xs text-zinc-500 dark:text-zinc-400'>
+                  Update the note text without changing rank history or attachments.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor='edit-note'
+                className='mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-zinc-400 dark:text-zinc-500'
+              >
+                Note
+              </label>
+              <textarea
+                id='edit-note'
+                rows={4}
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                placeholder='Enter your note here…'
+                className={`${profileInputClass} resize-none`}
+              />
+            </div>
+
+            <div className='mt-5 flex gap-3'>
+              <button
+                type='button'
+                disabled={isEditing}
+                onClick={() => {
+                  setShowEditModal(false);
+                  setEditTarget(null);
+                }}
+                className={`flex-1 justify-center ${profileSecondaryButtonClass}`}
+              >
+                Cancel
+              </button>
+              <button
+                type='button'
+                disabled={isEditing}
+                onClick={confirmEditEntry}
+                className={`flex-1 justify-center ${profilePrimaryButtonClass} disabled:opacity-50`}
+              >
+                {isEditing ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

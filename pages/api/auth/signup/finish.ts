@@ -62,11 +62,31 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   let blurb: string;
   try {
-    const rawBlurb = await noblox.getBlurb(userid);
-    console.log('[SIGNUP DEBUG] raw getBlurb result:', JSON.stringify(rawBlurb), typeof rawBlurb);
-    blurb = rawBlurb ?? '';
+    const apiKey = process.env.ROBLOX_OPEN_CLOUD_API_KEY;
+    if (!apiKey) {
+      console.error('[SIGNUP] ROBLOX_OPEN_CLOUD_API_KEY is not configured');
+      return res.status(500).json({
+        success: false,
+        error: 'Server misconfiguration. Please contact an administrator.',
+      });
+    }
+
+    const cloudRes = await fetch(`https://apis.roblox.com/cloud/v2/users/${userid}`, {
+      headers: { 'x-api-key': apiKey },
+    });
+
+    if (!cloudRes.ok) {
+      console.log('[SIGNUP DEBUG] Open Cloud users fetch failed:', cloudRes.status);
+      return res.status(400).json({
+        success: false,
+        error: 'Unable to verify your Roblox profile. Please ensure your profile is public.',
+      });
+    }
+
+    const cloudData = (await cloudRes.json()) as { about?: string };
+    blurb = cloudData.about ?? '';
   } catch (e) {
-    console.log('[SIGNUP DEBUG] getBlurb threw:', e);
+    console.log('[SIGNUP DEBUG] Open Cloud users fetch threw:', e);
     return res.status(400).json({
       success: false,
       error: 'Unable to verify your Roblox profile. Please ensure your profile is public.',
