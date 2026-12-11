@@ -62,7 +62,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   let blurb: string;
   try {
-    blurb = await noblox.getBlurb(userid);
+    const rawBlurb = await noblox.getBlurb(userid);
+    console.log('[SIGNUP DEBUG] raw getBlurb result:', JSON.stringify(rawBlurb), typeof rawBlurb);
+    blurb = rawBlurb ?? '';
   } catch (e) {
     console.log('[SIGNUP DEBUG] getBlurb threw:', e);
     return res.status(400).json({
