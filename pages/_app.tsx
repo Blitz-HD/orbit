@@ -61,12 +61,23 @@ function ColorThemeHandler() {
 
     const lightTheme = workspace?.groupTheme;
 
-    const activeTheme =
-      isDark && typeof darkTheme === 'string'
-        ? darkTheme
-        : typeof lightTheme === 'string'
-          ? lightTheme
-          : null;
+    if (typeof lightTheme === 'string' && lightTheme.trim()) {
+      localStorage.setItem('orbit_cached_light_theme', lightTheme.trim());
+    }
+    if (typeof darkTheme === 'string' && darkTheme.trim()) {
+      localStorage.setItem('orbit_cached_dark_theme', darkTheme.trim());
+    }
+
+    const cachedLight = localStorage.getItem('orbit_cached_light_theme');
+    const cachedDark = localStorage.getItem('orbit_cached_dark_theme');
+
+    const activeTheme = isDark
+      ? typeof darkTheme === 'string' && darkTheme.trim()
+        ? darkTheme.trim()
+        : cachedDark || (typeof lightTheme === 'string' && lightTheme.trim() ? lightTheme.trim() : cachedLight)
+      : typeof lightTheme === 'string' && lightTheme.trim()
+        ? lightTheme.trim()
+        : cachedLight;
 
     document.documentElement.style.setProperty(
       '--group-theme',
