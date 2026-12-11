@@ -40,9 +40,18 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
     });
   }
 
+  console.log('[SIGNUP DEBUG] incoming', {
+    userid,
+    useridType: typeof userid,
+    code,
+    codeLength: code?.length,
+  });
+
   const validationState = await prisma.validationState.findFirst({
     where: { userId: userid, code },
   });
+
+  console.log('[SIGNUP DEBUG] validationState found:', !!validationState);
 
   if (!validationState) {
     return res.status(400).json({
@@ -53,13 +62,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
 
   let blurb: string;
   try {
-    blurb = (await noblox.getBlurb(userid)) ?? '';
-  } catch {
+    blurb = await noblox.getBlurb(userid);
+  } catch (e) {
+    console.log('[SIGNUP DEBUG] getBlurb threw:', e);
     return res.status(400).json({
       success: false,
       error: 'Unable to verify your Roblox profile. Please ensure your profile is public.',
     });
   }
+
+  console.log('[SIGNUP DEBUG] blurb:', JSON.stringify(blurb), 'code:', JSON.stringify(code));
 
   if (!blurb.trim().normalize('NFC').includes(code.trim().normalize('NFC'))) {
     return res.status(400).json({
