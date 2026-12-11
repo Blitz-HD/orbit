@@ -1,7 +1,7 @@
 import hexRgb from 'hex-rgb';
 import * as colors from 'tailwindcss/colors.js';
 
-export const DEFAULT_THEME_RGB = '236 72 153';
+export const DEFAULT_THEME_RGB = '255 130 35';
 
 function hexToRgb(hex: string): string | null {
   const shorthand = /^#?([a-f\d])([a-f\d])([a-f\d])$/i;
