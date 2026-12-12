@@ -1,4 +1,5 @@
 import { AuthenticatedRequest } from '@/lib/withAuth';
+import { logAudit } from '@/utils/audit';
 import prisma from '@/utils/database';
 import { sendNoticeEditedStaffingWebhook } from '@/utils/discord/notices';
 import { withPermissionCheck } from '@/utils/permissionsManager';
@@ -8,6 +9,7 @@ type Data = {
   success: boolean;
   error?: string;
   notice?: unknown;
+  unchanged?: boolean;
 };
 
 export default withPermissionCheck(handler, ['manage_notices', 'approve_notices']);
@@ -20,15 +22,37 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     return res.status(401).json({ success: false, error: 'Not logged in' });
   }
 
-  const { id, startTime, endTime, reason } = req.body;
-  if (!id || typeof startTime !== 'number' || typeof endTime !== 'number' || !reason?.trim()) {
-    return res.status(400).json({ success: false, error: 'Missing or invalid data' });
-  }
-  if (startTime > endTime) {
-    return res.status(400).json({ success: false, error: 'End date must be on or after start date' });
+  const workspaceGroupId = parseInt(req.query.id as string, 10);
+  if (Number.isNaN(workspaceGroupId)) {
+    return res.status(400).json({ success: false, error: 'Invalid workspace id' });
   }
 
-  const workspaceGroupId = parseInt(req.query.id as string, 10);
+  const { id, startTime, endTime, reason } = req.body;
+  if (
+    !id ||
+    typeof startTime !== 'number' ||
+    typeof endTime !== 'number' ||
+    !Number.isFinite(startTime) ||
+    !Number.isFinite(endTime) ||
+    typeof reason !== 'string' ||
+    !reason.trim()
+  ) {
+    return res.status(400).json({ success: false, error: 'Missing or invalid data' });
+  }
+
+  const nextStartDate = new Date(startTime);
+  const nextEndDate = new Date(endTime);
+  const trimmedReason = reason.trim();
+
+  if (Number.isNaN(nextStartDate.getTime()) || Number.isNaN(nextEndDate.getTime())) {
+    return res.status(400).json({ success: false, error: 'Invalid date values' });
+  }
+  if (nextStartDate > nextEndDate) {
+    return res.status(400).json({
+      success: false,
+      error: 'End date must be on or after start date',
+    });
+  }
 
   try {
     const existing = await prisma.inactivityNotice.findFirst({
@@ -42,25 +66,72 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
       return res.status(404).json({ success: false, error: 'Notice not found' });
     }
 
+    const serializedExisting = JSON.parse(
+      JSON.stringify(existing, (_k, value) =>
+        typeof value === 'bigint' ? value.toString() : value,
+      ),
+    );
+
+    const hasChanges =
+      existing.startTime.getTime() !== nextStartDate.getTime() ||
+      existing.endTime.getTime() !== nextEndDate.getTime() ||
+      existing.reason !== trimmedReason;
+
+    if (!hasChanges) {
+      return res.status(200).json({
+        success: true,
+        unchanged: true,
+        notice: serializedExisting,
+      });
+    }
+
     const updated = await prisma.inactivityNotice.update({
       where: { id: existing.id },
       data: {
-        startTime: new Date(startTime),
-        endTime: new Date(endTime),
-        reason: reason.trim(),
+        startTime: nextStartDate,
+        endTime: nextEndDate,
+        reason: trimmedReason,
       },
     });
 
-    await sendNoticeEditedStaffingWebhook({
-      userId: existing.userId,
-      editedByUserId: BigInt(req.auth.userId),
-      workspaceGroupId,
-      oldStartTime: existing.startTime,
-      oldEndTime: existing.endTime,
-      newStartTime: updated.startTime,
-      newEndTime: updated.endTime,
-      reason: updated.reason,
-    });
+    try {
+      await logAudit(
+        workspaceGroupId,
+        BigInt(req.auth.userId),
+        'notice.edit',
+        `notice:${existing.id}`,
+        {
+          targetUserId: existing.userId.toString(),
+          previous: {
+            startTime: existing.startTime.toISOString(),
+            endTime: existing.endTime.toISOString(),
+            reason: existing.reason,
+          },
+          updated: {
+            startTime: updated.startTime.toISOString(),
+            endTime: updated.endTime.toISOString(),
+            reason: updated.reason,
+          },
+        },
+      );
+    } catch (auditError) {
+      console.error('Notice edit audit log failed:', auditError);
+    }
+
+    try {
+      await sendNoticeEditedStaffingWebhook({
+        userId: existing.userId,
+        editedByUserId: BigInt(req.auth.userId),
+        workspaceGroupId,
+        oldStartTime: existing.startTime,
+        oldEndTime: existing.endTime,
+        newStartTime: updated.startTime,
+        newEndTime: updated.endTime,
+        reason: updated.reason,
+      });
+    } catch (webhookError) {
+      console.error('Notice edit webhook failed:', webhookError);
+    }
 
     return res.status(200).json({
       success: true,
