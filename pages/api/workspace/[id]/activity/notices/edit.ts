@@ -1,7 +1,7 @@
 import { AuthenticatedRequest } from '@/lib/withAuth';
-import { logAudit } from '@/utils/audit';
 import prisma from '@/utils/database';
 import { sendNoticeEditedStaffingWebhook } from '@/utils/discord/notices';
+import { logAudit } from '@/utils/logs';
 import { withPermissionCheck } from '@/utils/permissionsManager';
 import type { NextApiResponse } from 'next';
 
@@ -97,11 +97,12 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     try {
       await logAudit(
         workspaceGroupId,
-        BigInt(req.auth.userId),
+        req.auth.userId || null,
         'notice.edit',
         `notice:${existing.id}`,
         {
-          targetUserId: existing.userId.toString(),
+          noticeId: existing.id,
+          userId: existing.userId.toString(),
           previous: {
             startTime: existing.startTime.toISOString(),
             endTime: existing.endTime.toISOString(),
