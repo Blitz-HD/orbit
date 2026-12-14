@@ -21,16 +21,13 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
   if (!req.auth.userId) {
     return res.status(401).json({ success: false, error: 'Not logged in' });
   }
-  
-  const { id, startTime, endTime, reason, newRequirement } = req.body;
-  if (!id || typeof startTime !== 'number' || typeof endTime !== 'number' || !reason?.trim()) {
 
   const workspaceGroupId = parseInt(req.query.id as string, 10);
   if (Number.isNaN(workspaceGroupId)) {
     return res.status(400).json({ success: false, error: 'Invalid workspace id' });
   }
 
-  const { id, startTime, endTime, reason } = req.body;
+  const { id, startTime, endTime, reason, newRequirement } = req.body;
   if (
     !id ||
     typeof startTime !== 'number' ||
@@ -40,7 +37,6 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     typeof reason !== 'string' ||
     !reason.trim()
   ) {
-
     return res.status(400).json({ success: false, error: 'Missing or invalid data' });
   }
 
@@ -70,16 +66,27 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
       return res.status(404).json({ success: false, error: 'Notice not found' });
     }
 
-<<<<<<< HEAD
+    const existingAny = existing as typeof existing & {
+      type?: string | null;
+      newRequirement?: string | null;
+    };
+
+    const trimmedNewRequirement =
+      typeof newRequirement === 'string' ? newRequirement.trim() : undefined;
+
     if (
-      existing.type === 'reduced_activity' &&
+      existingAny.type === 'reduced_activity' &&
       newRequirement !== undefined &&
-      !String(newRequirement).trim()
+      !trimmedNewRequirement
     ) {
       return res.status(400).json({ success: false, error: 'New requirement cannot be empty' });
     }
 
-=======
+    const nextNewRequirement =
+      existingAny.type === 'reduced_activity' && trimmedNewRequirement !== undefined
+        ? trimmedNewRequirement
+        : (existingAny.newRequirement ?? null);
+
     const serializedExisting = JSON.parse(
       JSON.stringify(existing, (_k, value) =>
         typeof value === 'bigint' ? value.toString() : value,
@@ -89,7 +96,8 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     const hasChanges =
       existing.startTime.getTime() !== nextStartDate.getTime() ||
       existing.endTime.getTime() !== nextEndDate.getTime() ||
-      existing.reason !== trimmedReason;
+      existing.reason !== trimmedReason ||
+      (existingAny.newRequirement ?? null) !== nextNewRequirement;
 
     if (!hasChanges) {
       return res.status(200).json({
@@ -99,23 +107,16 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
       });
     }
 
->>>>>>> 15923338be20228ef6ae56fe5fed91a2765ed95b
     const updated = await prisma.inactivityNotice.update({
       where: { id: existing.id },
       data: {
-<<<<<<< HEAD
-        startTime: new Date(startTime),
-        endTime: new Date(endTime),
-        reason: reason.trim(),
-        ...(existing.type === 'reduced_activity' &&
-          newRequirement !== undefined && {
-            newRequirement: String(newRequirement).trim(),
-          }),
-=======
         startTime: nextStartDate,
         endTime: nextEndDate,
         reason: trimmedReason,
->>>>>>> 15923338be20228ef6ae56fe5fed91a2765ed95b
+        ...(existingAny.type === 'reduced_activity' &&
+          trimmedNewRequirement !== undefined && {
+            newRequirement: trimmedNewRequirement,
+          }),
       },
     });
 
