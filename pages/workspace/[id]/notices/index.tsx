@@ -403,6 +403,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
   const [noticeReviewComments, setNoticeReviewComments] = useState<Record<string, string>>({});
 
   const [editingNotice, setEditingNotice] = useState<NoticeWithUser | null>(null);
+  const [editType, setEditType] = useState<'loa' | 'reduced_activity'>('loa');
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
   const [editReason, setEditReason] = useState('');
@@ -419,6 +420,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
 
   const openEditModal = (notice: NoticeWithUser) => {
     setEditingNotice(notice);
+    setEditType(notice.type === 'reduced_activity' ? 'reduced_activity' : 'loa');
     setEditStartTime(moment(notice.startTime).format('YYYY-MM-DD'));
     setEditEndTime(moment(notice.endTime).format('YYYY-MM-DD'));
     setEditReason(notice.reason ?? '');
@@ -434,7 +436,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
       toast.error('End date must be on or after start date');
       return;
     }
-    if (editingNotice.type === 'reduced_activity' && !editNewRequirement.trim()) {
+    if (editType === 'reduced_activity' && !editNewRequirement.trim()) {
       toast.error('Please enter a new requirement');
       return;
     }
@@ -450,12 +452,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     try {
       const res = await axios.post(`/api/workspace/${id}/activity/notices/edit`, {
         id: editingNotice.id,
+        type: editType,
         startTime: start.getTime(),
         endTime: end.getTime(),
         reason: editReason.trim(),
-        ...(editingNotice.type === 'reduced_activity' && {
-          newRequirement: editNewRequirement.trim(),
-        }),
+        newRequirement: editType === 'reduced_activity' ? editNewRequirement.trim() : null,
       });
 
       if (res.data.success) {
@@ -1579,7 +1580,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
             <div className='flex items-center justify-between mb-4'>
               <div>
                 <h3 className='text-base font-semibold text-zinc-900 dark:text-white'>
-                  {editingNotice.type === 'reduced_activity' ? 'Edit Reduced Activity' : 'Edit LOA'}
+                  {editType === 'reduced_activity' ? 'Edit Reduced Activity' : 'Edit LOA'}
                 </h3>
                 <p className='text-xs text-zinc-500 dark:text-zinc-400 mt-0.5'>
                   {editingNotice.user?.username}
@@ -1592,6 +1593,36 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
               >
                 <IconX className='w-4 h-4' />
               </button>
+            </div>
+
+            <div className='mb-4'>
+              <label className={sessionFormLabelClass}>Notice mode</label>
+              <div className='flex gap-2'>
+                <button
+                  type='button'
+                  onClick={() => setEditType('loa')}
+                  className={`flex-1 px-3 py-2 text-xs font-medium rounded-xl transition-colors flex items-center justify-center gap-1.5 ${
+                    editType === 'loa'
+                      ? 'bg-primary text-white'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  <IconCalendarTime className='w-3.5 h-3.5' />
+                  LOA
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setEditType('reduced_activity')}
+                  className={`flex-1 px-3 py-2 text-xs font-medium rounded-xl transition-colors flex items-center justify-center gap-1.5 ${
+                    editType === 'reduced_activity'
+                      ? 'bg-primary text-white'
+                      : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                  }`}
+                >
+                  <IconClockPause className='w-3.5 h-3.5' />
+                  Reduced Activity (RA)
+                </button>
+              </div>
             </div>
 
             <div className='grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4'>
@@ -1616,7 +1647,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
               </div>
             </div>
 
-            {editingNotice.type === 'reduced_activity' && (
+            {editType === 'reduced_activity' && (
               <div className='mb-4'>
                 <label className={sessionFormLabelClass}>New Requirement</label>
                 <input
@@ -1655,7 +1686,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                   !editStartTime ||
                   !editEndTime ||
                   !editReason.trim() ||
-                  (editingNotice.type === 'reduced_activity' && !editNewRequirement.trim())
+                  (editType === 'reduced_activity' && !editNewRequirement.trim())
                 }
                 className={sessionPrimaryButtonClass}
               >

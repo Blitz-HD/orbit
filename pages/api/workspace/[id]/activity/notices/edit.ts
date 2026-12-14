@@ -20,7 +20,7 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
     return res.status(401).json({ success: false, error: 'Not logged in' });
   }
 
-  const { id, startTime, endTime, reason } = req.body;
+  const { id, startTime, endTime, reason, type, newRequirement } = req.body;
   if (!id || typeof startTime !== 'number' || typeof endTime !== 'number' || !reason?.trim()) {
     return res.status(400).json({ success: false, error: 'Missing or invalid data' });
   }
@@ -42,13 +42,36 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
       return res.status(404).json({ success: false, error: 'Notice not found' });
     }
 
+    const existingAny = existing as typeof existing & {
+      type?: string | null;
+      newRequirement?: string | null;
+    };
+
+    const nextType =
+      type === 'reduced_activity' || type === 'loa'
+        ? type
+        : existingAny.type === 'reduced_activity'
+          ? 'reduced_activity'
+          : 'loa';
+
+    const trimmedNewRequirement =
+      typeof newRequirement === 'string'
+        ? newRequirement.trim()
+        : (existingAny.newRequirement ?? '').trim();
+
+    if (nextType === 'reduced_activity' && !trimmedNewRequirement) {
+      return res.status(400).json({ success: false, error: 'New requirement cannot be empty' });
+    }
+
     const updated = await prisma.inactivityNotice.update({
       where: { id: existing.id },
       data: {
         startTime: new Date(startTime),
         endTime: new Date(endTime),
         reason: reason.trim(),
-      },
+        type: nextType,
+        newRequirement: nextType === 'reduced_activity' ? trimmedNewRequirement : null,
+      } as any,
     });
 
     await sendNoticeEditedStaffingWebhook({
