@@ -111,7 +111,7 @@ function ConsoleBanner() {
       logo: [
         'font-size: 16px',
         'font-weight: 800',
-        'color: #ff0099',
+        'color: #ffa600',
         'letter-spacing: -0.02em',
       ].join(';'),
 
@@ -190,14 +190,14 @@ function Orbit({ Component, pageProps }: AppPropsWithLayout) {
         disableTransitionOnChange
       >
         <Head>
-          <title>Orbit</title>
+          <title>Harvey's</title>
           <meta
             name='viewport'
             content='width=device-width, initial-scale=1, viewport-fit=cover'
           />
           <meta
             name='description'
-            content='Orbit — The all-in-one staff management solution.'
+            content='Harveys — Staff management Platform.'
           />
         </Head>
 
