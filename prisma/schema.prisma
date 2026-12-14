@@ -501,6 +501,8 @@ model inactivityNotice {
   workspaceGroupId Int
   revoked          Boolean?  @default(false)
   reviewComment    String?
+  type             String    @default("loa")
+  newRequirement   String?
   user             user      @relation(fields: [userId], references: [userid])
   workspace        workspace @relation(fields: [workspaceGroupId], references: [groupId])
 }

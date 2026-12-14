@@ -348,12 +348,22 @@ const Notices: FC<Props> = ({
                       >
                         {statusText}
                       </span>
+                      {notice.type === 'reduced_activity' && (
+                        <span className='text-xs font-semibold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400'>
+                          Reduced Activity
+                        </span>
+                      )}
                       {isActive && (
                         <span className='text-xs font-medium text-emerald-600 dark:text-emerald-400'>
                           Active now
                         </span>
                       )}
                     </div>
+                    {notice.type === 'reduced_activity' && notice.newRequirement && (
+                      <p className='text-xs font-medium text-amber-600 dark:text-amber-400 mb-0.5'>
+                        New Requirement: {notice.newRequirement}
+                      </p>
+                    )}
                     <p className='text-sm text-zinc-900 dark:text-white'>{notice.reason}</p>
                     <p className='mt-0.5 text-xs tabular-nums text-zinc-400 dark:text-zinc-500'>
                       {formatNoticeDay(notice.startTime, 'D MMM YYYY')} –{' '}

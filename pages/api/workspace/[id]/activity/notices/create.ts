@@ -26,6 +26,16 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
   if (typeof req.body.startTime !== 'number' || typeof req.body.endTime !== 'number')
     return res.status(400).json({ success: false, error: 'Invalid type(s)' });
 
+  const noticeType = req.body.type === 'reduced_activity' ? 'reduced_activity' : 'loa';
+  const newRequirement =
+    noticeType === 'reduced_activity' && typeof req.body.newRequirement === 'string'
+      ? req.body.newRequirement.trim()
+      : null;
+
+  if (noticeType === 'reduced_activity' && !newRequirement) {
+    return res.status(400).json({ success: false, error: 'Missing new requirement' });
+  }
+
   try {
     const session = await prisma.inactivityNotice.create({
       data: {
@@ -34,6 +44,8 @@ export async function handler(req: AuthenticatedRequest, res: NextApiResponse<Da
         endTime: new Date(req.body.endTime),
         reason: req.body.reason,
         workspaceGroupId: parseInt(req.query.id as string),
+        type: noticeType,
+        newRequirement,
       },
     });
 
