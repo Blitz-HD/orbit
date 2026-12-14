@@ -33,6 +33,7 @@ import {
   IconChevronUp,
   IconDoorExit,
   IconPencil,
+  IconClockPause,
 } from '@tabler/icons-react';
 import axios from 'axios';
 import moment from 'moment';
@@ -72,6 +73,8 @@ function getRandomBg(userid: string, username?: string) {
 }
 
 type NoticeWithUser = inactivityNotice & {
+  type?: string | null;
+  newRequirement?: string | null;
   user: user & {
     workspaceMemberships?: Array<{
       departmentMembers?: Array<{
@@ -384,6 +387,9 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     hasApproveAccess ||
     hasManageAccess ||
     (resignationsEnabled && (hasApproveResignationsAccess || hasManageResignationsAccess));
+
+  const [noticeMode, setNoticeMode] = useState<'loa' | 'reduced_activity'>('loa');
+  const [newRequirement, setNewRequirement] = useState('');
   const [reason, setReason] = useState('');
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
@@ -400,6 +406,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
   const [editStartTime, setEditStartTime] = useState('');
   const [editEndTime, setEditEndTime] = useState('');
   const [editReason, setEditReason] = useState('');
+  const [editNewRequirement, setEditNewRequirement] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const TYPE_LABELS: Record<string, string> = {
@@ -415,6 +422,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     setEditStartTime(moment(notice.startTime).format('YYYY-MM-DD'));
     setEditEndTime(moment(notice.endTime).format('YYYY-MM-DD'));
     setEditReason(notice.reason ?? '');
+    setEditNewRequirement(notice.newRequirement ?? '');
   };
 
   const saveNoticeEdit = async () => {
@@ -424,6 +432,10 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     }
     if (editStartTime > editEndTime) {
       toast.error('End date must be on or after start date');
+      return;
+    }
+    if (editingNotice.type === 'reduced_activity' && !editNewRequirement.trim()) {
+      toast.error('Please enter a new requirement');
       return;
     }
 
@@ -441,6 +453,9 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
         startTime: start.getTime(),
         endTime: end.getTime(),
         reason: editReason.trim(),
+        ...(editingNotice.type === 'reduced_activity' && {
+          newRequirement: editNewRequirement.trim(),
+        }),
       });
 
       if (res.data.success) {
@@ -455,8 +470,16 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     }
   };
 
+  const isRa = noticeMode === 'reduced_activity';
+  const canSubmitNotice =
+    !isCreating &&
+    !!startTime &&
+    !!endTime &&
+    !!reason.trim() &&
+    (!isRa || !!newRequirement.trim());
+
   const createNotice = async () => {
-    if (!reason.trim() || !startTime || !endTime) {
+    if (!reason.trim() || !startTime || !endTime || (isRa && !newRequirement.trim())) {
       toast.error('Please fill in all fields');
       return;
     }
@@ -476,16 +499,22 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
     setIsCreating(true);
     try {
       const res = await axios.post(`/api/workspace/${id}/activity/notices/create`, {
+        type: noticeMode,
         startTime: start.getTime(),
         endTime: end.getTime(),
         reason: reason.trim(),
+        ...(isRa && { newRequirement: newRequirement.trim() }),
       });
 
       if (res.data.success) {
-        toast.success('Notice submitted for review!');
+        toast.success(
+          isRa ? 'Reduced Activity submitted for review!' : 'Notice submitted for review!',
+        );
         setReason('');
         setStartTime('');
         setEndTime('');
+        setSelectedType('');
+        setNewRequirement('');
 
         const updatedUserNotices = await axios.get(
           `/api/workspace/${id}/activity/notices/${login.userId}`,
@@ -632,10 +661,10 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
           subtitle={
             activeTab === 'my-notices'
               ? resignationsEnabled
-                ? 'Request time off or submit a resignation'
-                : 'Request time off and see your notices'
+                ? 'Request time off, reduced activity, or submit a resignation'
+                : 'Request time off or reduced activity and see your notices'
               : resignationsEnabled
-                ? 'Review time off and resignation requests'
+                ? 'Review time off, reduced activity, and resignation requests'
                 : 'Review and manage team notices'
           }
           workspaceLabel={workspace.customName || workspace.groupName}
@@ -677,7 +706,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                       Active notices
                     </h2>
                     <p className='text-sm text-zinc-500 dark:text-zinc-400'>
-                      Your currently approved time off
+                      Your currently approved time off &amp; reduced activity
                     </p>
                   </div>
                 </div>
@@ -718,46 +747,93 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                 <>
                   <div className='flex items-center gap-3 mb-5'>
                     <div className='shrink-0 w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center'>
-                      <IconPlus className='w-5 h-5 text-primary' />
+                      {isRa ? (
+                        <IconClockPause className='w-5 h-5 text-primary' />
+                      ) : (
+                        <IconPlus className='w-5 h-5 text-primary' />
+                      )}
                     </div>
                     <div>
                       <h2 className='text-base font-semibold text-zinc-900 dark:text-white'>
-                        Request time off
+                        {isRa ? 'Request reduced activity' : 'Request time off'}
                       </h2>
                       <p className='text-sm text-zinc-500 dark:text-zinc-400 mt-0.5'>
-                        Submit a request for your leadership team to review.
+                        {isRa
+                          ? 'Submit a reduced activity request with your new requirement for review.'
+                          : 'Submit a request for your leadership team to review.'}
                       </p>
                     </div>
                   </div>
 
+                  {/* LOA vs. Reduced Activity Umschalter */}
                   <div className='mb-4'>
-                    <label className={sessionFormLabelClass}>Type</label>
+                    <label className={sessionFormLabelClass}>Notice mode</label>
                     <div className='flex gap-2 flex-wrap'>
-                      {(['holiday', 'sickness', 'personal', 'school', 'other'] as const).map(
-                        (t) => (
-                          <button
-                            key={t}
-                            onClick={() => {
-                              setSelectedType(t);
-                              setReason(t === 'other' ? '' : TYPE_LABELS[t]);
-                            }}
-                            className={`px-3 py-2 text-sm font-medium rounded-xl transition-colors flex items-center gap-2 ${
-                              selectedType === t
-                                ? 'bg-primary text-white'
-                                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
-                            }`}
-                          >
-                            {t === 'holiday' && <IconCalendarTime className='w-4 h-4' />}
-                            {t === 'sickness' && <IconBug className='w-4 h-4' />}
-                            {t === 'personal' && <IconHome className='w-4 h-4' />}
-                            {t === 'school' && <IconBook className='w-4 h-4' />}
-                            {t === 'other' && <IconPlus className='w-4 h-4' />}
-                            {TYPE_LABELS[t]}
-                          </button>
-                        ),
-                      )}
+                      <button
+                        type='button'
+                        onClick={() => {
+                          setNoticeMode('loa');
+                          setNewRequirement('');
+                        }}
+                        className={`px-3 py-2 text-sm font-medium rounded-xl transition-colors flex items-center gap-2 ${
+                          noticeMode === 'loa'
+                            ? 'bg-primary text-white'
+                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                        }`}
+                      >
+                        <IconCalendarTime className='w-4 h-4' />
+                        LOA
+                      </button>
+                      <button
+                        type='button'
+                        onClick={() => {
+                          setNoticeMode('reduced_activity');
+                          setSelectedType('');
+                          setReason('');
+                        }}
+                        className={`px-3 py-2 text-sm font-medium rounded-xl transition-colors flex items-center gap-2 ${
+                          noticeMode === 'reduced_activity'
+                            ? 'bg-primary text-white'
+                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                        }`}
+                      >
+                        <IconClockPause className='w-4 h-4' />
+                        Reduced Activity (RA)
+                      </button>
                     </div>
                   </div>
+
+                  {!isRa && (
+                    <div className='mb-4'>
+                      <label className={sessionFormLabelClass}>Type</label>
+                      <div className='flex gap-2 flex-wrap'>
+                        {(['holiday', 'sickness', 'personal', 'school', 'other'] as const).map(
+                          (t) => (
+                            <button
+                              type='button'
+                              key={t}
+                              onClick={() => {
+                                setSelectedType(t);
+                                setReason(t === 'other' ? '' : TYPE_LABELS[t]);
+                              }}
+                              className={`px-3 py-2 text-sm font-medium rounded-xl transition-colors flex items-center gap-2 ${
+                                selectedType === t
+                                  ? 'bg-primary text-white'
+                                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+                              }`}
+                            >
+                              {t === 'holiday' && <IconCalendarTime className='w-4 h-4' />}
+                              {t === 'sickness' && <IconBug className='w-4 h-4' />}
+                              {t === 'personal' && <IconHome className='w-4 h-4' />}
+                              {t === 'school' && <IconBook className='w-4 h-4' />}
+                              {t === 'other' && <IconPlus className='w-4 h-4' />}
+                              {TYPE_LABELS[t]}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   <div className='grid grid-cols-1 md:grid-cols-2 gap-4 mb-4'>
                     <div>
@@ -782,28 +858,54 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                     </div>
                   </div>
 
-                  {selectedType !== '' && (
-                    <div className='mb-5'>
-                      <label className={sessionFormLabelClass}>Reason</label>
-                      {selectedType !== 'other' ? (
-                        <div className='w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-sm text-zinc-900 dark:text-white'>
-                          {TYPE_LABELS[selectedType] ?? reason}
-                        </div>
-                      ) : (
+                  {isRa ? (
+                    <>
+                      <div className='mb-4'>
+                        <label className={sessionFormLabelClass}>New Requirement</label>
+                        <input
+                          type='text'
+                          value={newRequirement}
+                          onChange={(e) => setNewRequirement(e.target.value)}
+                          className={sessionFormInputClass}
+                          placeholder='e.g. 30 minutes / week or 2 shifts'
+                        />
+                      </div>
+                      <div className='mb-5'>
+                        <label className={sessionFormLabelClass}>Reason</label>
                         <textarea
                           value={reason}
                           onChange={(e) => setReason(e.target.value)}
                           className={sessionFormInputClass + ' resize-none'}
                           rows={3}
-                          placeholder='Brief explanation for your requested time off...'
+                          placeholder='Brief explanation for your reduced activity...'
                         />
-                      )}
-                    </div>
+                      </div>
+                    </>
+                  ) : (
+                    selectedType !== '' && (
+                      <div className='mb-5'>
+                        <label className={sessionFormLabelClass}>Reason</label>
+                        {selectedType !== 'other' ? (
+                          <div className='w-full px-3 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-sm text-zinc-900 dark:text-white'>
+                            {TYPE_LABELS[selectedType] ?? reason}
+                          </div>
+                        ) : (
+                          <textarea
+                            value={reason}
+                            onChange={(e) => setReason(e.target.value)}
+                            className={sessionFormInputClass + ' resize-none'}
+                            rows={3}
+                            placeholder='Brief explanation for your requested time off...'
+                          />
+                        )}
+                      </div>
+                    )
                   )}
 
                   <button
+                    type='button'
                     onClick={createNotice}
-                    disabled={isCreating || !reason.trim() || !startTime || !endTime}
+                    disabled={!canSubmitNotice}
                     className={sessionPrimaryButtonClass}
                   >
                     {isCreating ? 'Submitting…' : 'Submit request'}
@@ -882,12 +984,17 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                       className='p-5'
                     >
                       <div className='flex items-start justify-between gap-4 mb-3'>
-                        <div className='flex items-center gap-2 text-sm text-zinc-500 dark:text-zinc-400'>
+                        <div className='flex items-center gap-2 flex-wrap text-sm text-zinc-500 dark:text-zinc-400'>
                           <IconCalendarTime className='w-4 h-4 shrink-0' />
                           <span>
                             {formatNoticeDay(notice.startTime!)} –{' '}
                             {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')}
                           </span>
+                          {notice.type === 'reduced_activity' && (
+                            <span className='px-2 py-0.5 text-xs font-medium rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400'>
+                              Reduced Activity
+                            </span>
+                          )}
                         </div>
                         <span
                           className={`shrink-0 px-2.5 py-1 text-xs font-medium rounded-lg ${
@@ -901,6 +1008,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                           {!notice.reviewed ? 'Pending' : notice.approved ? 'Approved' : 'Denied'}
                         </span>
                       </div>
+                      {notice.type === 'reduced_activity' && notice.newRequirement && (
+                        <p className='text-xs font-medium text-amber-600 dark:text-amber-400 mb-1.5'>
+                          New Requirement: {notice.newRequirement}
+                        </p>
+                      )}
                       <p className='text-sm text-zinc-700 dark:text-zinc-300'>{notice.reason}</p>
                       {notice.reviewed && notice.reviewComment && (
                         <div
@@ -1126,6 +1238,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                             <h4 className='text-sm font-semibold text-zinc-900 dark:text-white'>
                               {notice.user?.username}
                             </h4>
+                            {notice.type === 'reduced_activity' && (
+                              <span className='px-2 py-0.5 text-xs font-medium rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400'>
+                                Reduced Activity
+                              </span>
+                            )}
                             {notice.user?.workspaceMemberships?.[0]?.departmentMembers?.map(
                               (dm: any) => (
                                 <span
@@ -1151,6 +1268,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                             {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')}
                           </span>
                         </div>
+                        {notice.type === 'reduced_activity' && notice.newRequirement && (
+                          <p className='text-xs font-medium text-amber-600 dark:text-amber-400 mb-1'>
+                            New Requirement: {notice.newRequirement}
+                          </p>
+                        )}
                         <p className='text-sm font-medium text-zinc-900 dark:text-white'>
                           {notice.reason}
                         </p>
@@ -1267,6 +1389,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                               <h4 className='text-sm font-medium text-zinc-900 dark:text-white'>
                                 {notice.user?.username}
                               </h4>
+                              {notice.type === 'reduced_activity' && (
+                                <span className='px-2 py-0.5 text-xs font-medium rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400'>
+                                  Reduced Activity
+                                </span>
+                              )}
                               {notice.user?.workspaceMemberships?.[0]?.departmentMembers?.map(
                                 (dm: any) => (
                                   <span
@@ -1281,7 +1408,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                             </div>
                             <p className='text-xs text-zinc-500 dark:text-zinc-400 mt-0.5'>
                               {formatNoticeDay(notice.startTime!)} –{' '}
-                              {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')} · {notice.reason}
+                              {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')}
+                              {notice.type === 'reduced_activity' && notice.newRequirement
+                                ? ` · Req: ${notice.newRequirement}`
+                                : ''}{' '}
+                              · {notice.reason}
                             </p>
                           </div>
                           <div className='flex items-center gap-2 shrink-0'>
@@ -1350,6 +1481,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                               <h4 className='text-sm font-medium text-zinc-900 dark:text-white'>
                                 {notice.user?.username}
                               </h4>
+                              {notice.type === 'reduced_activity' && (
+                                <span className='px-2 py-0.5 text-xs font-medium rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400'>
+                                  Reduced Activity
+                                </span>
+                              )}
                               {notice.user?.workspaceMemberships?.[0]?.departmentMembers?.map(
                                 (dm: any) => (
                                   <span
@@ -1364,7 +1500,11 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
                             </div>
                             <p className='text-xs text-zinc-500 dark:text-zinc-400 mt-0.5'>
                               {formatNoticeDay(notice.startTime!)} –{' '}
-                              {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')} · {notice.reason}
+                              {formatNoticeDay(notice.endTime!, 'MMM D, YYYY')}
+                              {notice.type === 'reduced_activity' && notice.newRequirement
+                                ? ` · Req: ${notice.newRequirement}`
+                                : ''}{' '}
+                              · {notice.reason}
                             </p>
                           </div>
                           <div className='flex items-center gap-2 shrink-0'>
@@ -1439,7 +1579,7 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
             <div className='flex items-center justify-between mb-4'>
               <div>
                 <h3 className='text-base font-semibold text-zinc-900 dark:text-white'>
-                  Edit LOA
+                  {editingNotice.type === 'reduced_activity' ? 'Edit Reduced Activity' : 'Edit LOA'}
                 </h3>
                 <p className='text-xs text-zinc-500 dark:text-zinc-400 mt-0.5'>
                   {editingNotice.user?.username}
@@ -1476,6 +1616,19 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
               </div>
             </div>
 
+            {editingNotice.type === 'reduced_activity' && (
+              <div className='mb-4'>
+                <label className={sessionFormLabelClass}>New Requirement</label>
+                <input
+                  type='text'
+                  value={editNewRequirement}
+                  onChange={(e) => setEditNewRequirement(e.target.value)}
+                  className={sessionFormInputClass}
+                  placeholder='e.g. 30 minutes / week or 2 shifts'
+                />
+              </div>
+            )}
+
             <div className='mb-5'>
               <label className={sessionFormLabelClass}>Reason</label>
               <textarea
@@ -1497,7 +1650,13 @@ const Notices: pageWithLayout<NoticesPageProps> = ({
               <button
                 type='button'
                 onClick={saveNoticeEdit}
-                disabled={isSavingEdit || !editStartTime || !editEndTime || !editReason.trim()}
+                disabled={
+                  isSavingEdit ||
+                  !editStartTime ||
+                  !editEndTime ||
+                  !editReason.trim() ||
+                  (editingNotice.type === 'reduced_activity' && !editNewRequirement.trim())
+                }
                 className={sessionPrimaryButtonClass}
               >
                 {isSavingEdit ? 'Saving…' : 'Save changes'}
