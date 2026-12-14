@@ -103,7 +103,6 @@ export default withPermissionCheck(async (req: NextApiRequest, res: NextApiRespo
         select: {
           userId: true,
           type: true,
-          newRequirement: true,
         } as any,
       }),
     ]);
@@ -214,16 +213,15 @@ export default withPermissionCheck(async (req: NextApiRequest, res: NextApiRespo
     }
 
     const loaIds = new Set<string>();
-    const raRequirementByUserId = new Map<string, string | null>();
+    const raIds = new Set<string>();
 
     for (const notice of activeNotices as Array<{
       userId: bigint;
       type?: string | null;
-      newRequirement?: string | null;
     }>) {
       const uid = String(notice.userId);
       if (notice.type === 'reduced_activity') {
-        raRequirementByUserId.set(uid, notice.newRequirement ?? null);
+        raIds.add(uid);
       } else {
         loaIds.add(uid);
       }
@@ -386,15 +384,12 @@ export default withPermissionCheck(async (req: NextApiRequest, res: NextApiRespo
             ? 'complete'
             : 'incomplete';
 
-      const onRa = raRequirementByUserId.has(uid);
-
       return {
         userId: uid,
         username: user.username ?? `User ${uid}`,
         picture: user.picture,
         onLoa: loaIds.has(uid),
-        onRa,
-        raRequirement: onRa ? (raRequirementByUserId.get(uid) ?? null) : null,
+        onRa: raIds.has(uid),
         quotaCount: progress.length,
         completedCount,
         completionStatus,

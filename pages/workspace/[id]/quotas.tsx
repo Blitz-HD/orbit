@@ -2061,11 +2061,6 @@ const Quotas: pageWithLayout<pageProps> = ({
                               >
                                 {member.onRa ? 'On RA' : 'No'}
                               </span>
-                              {member.onRa && member.raRequirement && (
-                                <p className='mt-1 text-xs text-amber-600 dark:text-amber-400'>
-                                  {member.raRequirement}
-                                </p>
-                              )}
                             </td>
                             <td className='px-4 py-3'>
                               {member.quotas.length > 0 ? (
